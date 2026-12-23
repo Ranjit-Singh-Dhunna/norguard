@@ -82,12 +82,17 @@ export function ShieldIcon({ size = 14, color = '#38bdf8' }: { size?: number; co
   );
 }
 
-export function SwordsIcon({ size = 15, color = '#f1f5f9' }: { size?: number; color?: string }) {
+export function SwordsIcon({ size = 15, color = '#b8323c' }: { size?: number; color?: string }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" style={{ verticalAlign: '-2px', flexShrink: 0 }} aria-label="Troops">
-      <path d="M19.5 4.5L10 14M19.5 4.5L16.5 4.8L10 11.3M19.5 4.5L19.2 7.5L12.7 14" stroke={color} strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M4.5 4.5L14 14M4.5 4.5L7.5 4.8L14 11.3M4.5 4.5L4.8 7.5L11.3 14" stroke={color} strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" opacity="0.88" />
-      <path d="M6.5 17.5L9.5 14.5M5 19L6.5 17.5M17.5 17.5L14.5 14.5M19 19L17.5 17.5" stroke="#fbbf24" strokeWidth="2" strokeLinecap="round" />
+      {/* Crossed blades with crisp dark steel stroke so they pop sharply on ANY background! */}
+      <path d="M19.5 4L9.8 13.7M19.5 4L16.2 4.4L9.8 10.8M19.5 4L19.1 7.3L12.7 13.7" fill="#cbd5e1" stroke="#1e293b" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M4.5 4L14.2 13.7M4.5 4L7.8 4.4L14.2 10.8M4.5 4L4.9 7.3L11.3 13.7" fill="#94a3b8" stroke="#1e293b" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
+      {/* Bold hilts & pommels */}
+      <path d="M6.2 17.8L9.8 14.2M17.8 17.8L14.2 14.2" stroke={color} strokeWidth="2.8" strokeLinecap="round" />
+      <path d="M4.6 19.4L6.4 17.6M19.4 19.4L17.6 17.6" stroke="#854d0e" strokeWidth="2.4" strokeLinecap="round" />
+      <circle cx="4.4" cy="19.6" r="1.4" fill="#d97706" stroke="#1e293b" strokeWidth="0.8" />
+      <circle cx="19.6" cy="19.6" r="1.4" fill="#d97706" stroke="#1e293b" strokeWidth="0.8" />
     </svg>
   );
 }

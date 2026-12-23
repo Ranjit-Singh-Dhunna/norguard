@@ -332,7 +332,7 @@ describe('Northgard: Uncharted Lands: Core Rules Engine', () => {
     }
   });
 
-  it('resolves End of Year 7 Fame ties via resources -> territories -> units -> buildings', () => {
+  it('resolves End of Year 10 Fame ties via resources -> territories -> units -> buildings', () => {
     const state = createGame(
       [
         { id: 'p1', name: 'Asta', clanId: 'stag' },
@@ -340,7 +340,7 @@ describe('Northgard: Uncharted Lands: Core Rules Engine', () => {
       ],
       7,
     );
-    state.year = 7;
+    state.year = 10;
     state.players[0]!.fame = 10;
     state.players[1]!.fame = 10;
     // Give p2 strictly more resources after Harvest
@@ -384,7 +384,7 @@ describe('Northgard: Uncharted Lands: Core Rules Engine', () => {
     expect(next.placedTiles.length).toBe(3);
   });
 
-  it('simulates complete 7-year games across 2, 3, 4, and 5 players with zero crashes or NaNs', () => {
+  it('simulates complete 10-year games across 2, 3, 4, and 5 players with zero crashes or NaNs', () => {
     const clans = ['stag', 'wolf', 'goat', 'raven', 'bear'] as const;
     for (let count = 2; count <= 5; count++) {
       for (let seed = 1; seed <= 5; seed++) {
@@ -396,7 +396,7 @@ describe('Northgard: Uncharted Lands: Core Rules Engine', () => {
         let state = createGame(players, seed * 101 + count);
         let steps = 0;
 
-        while (state.phase !== 'game_over' && steps++ < 600) {
+        while (state.phase !== 'game_over' && steps++ < 1000) {
           const pr = state.pendingPrompt;
           if (pr) {
             if (pr.type === 'PLACE_TILE') {
@@ -512,7 +512,7 @@ describe('Northgard: Uncharted Lands: Core Rules Engine', () => {
         expect(state.winnerIds.length).toBeGreaterThan(0);
       }
     }
-  });
+  }, 15000);
 
   it('runs official interactive Setup: 1 center tile -> each player places starting tile & army', () => {
     let state = createGame(

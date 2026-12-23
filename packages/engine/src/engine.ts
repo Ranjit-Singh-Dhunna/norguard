@@ -42,7 +42,7 @@ export interface CreateGamePlayerInput {
 
 const DEFAULT_CONFIG: GameRulesConfig = {
   combatTieRule: 'defender-wins',
-  maxYears: 7,
+  maxYears: 10,
   creaturesEnabled: true,
   yearOneWinter: true,
   interactiveSetup: false,
@@ -511,7 +511,7 @@ function beginStartOfYear(state: GameState) {
     }
   }
 
-  // Reveal Development cards equal to number of players (Achievement cards in Year 7)
+  // Reveal Development cards equal to number of players (Achievement cards in Final Year 10)
   state.marketCards = [];
   const sourceDeck = state.year >= state.config.maxYears ? state.achievementDeck : state.developmentDeck;
   for (let i = 0; i < state.players.length; i++) {
@@ -970,7 +970,7 @@ function checkVictoryOrAdvanceYear(state: GameState) {
     return;
   }
 
-  // 2. End of Year 7 -> Fame comparison with official 4-step tie-breaker cascade!
+  // 2. End of Final Year (Year 10) -> Fame comparison with official 4-step tie-breaker cascade!
   if (state.year >= state.config.maxYears) {
     const scored = state.players.map((p) => {
       const fame = computeFinalFame(state, p);

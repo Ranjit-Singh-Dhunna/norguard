@@ -12,182 +12,414 @@ export interface AnimatedEnvHandle {
 }
 
 /**
- * Builds the living Nordic Archipelago world around the playable tiles:
- * - Layered faceted fjord mountains with snowy caps (Bad North × Dorfromantik silhouette!)
- * - Basalt sea stacks & tiny pine-crowned outer skerries with waterline foam collars
- * - Soft drifting multi-puff stylized low-poly clouds
- * - Soaring flapping seabirds gliding in graceful arcs above the board
- * - Bobbing miniature Viking longships with striped square sails & shields
+ * Natural Asymmetric Nordic Fjord Backdrop (NO circular arena ring!):
+ * - 3 dramatic sweeping coastal mountain ranges (18 layered snowy peaks!) framing North, West & far East,
+ *   opening smoothly to the vast Nordic sea in the South so zooming out feels like a real world!
+ * - Only 3 richly sculpted hero fjord islands (multi-tier cliffs, sandy cove beach, pine forest,
+ *   stone beacon cairn / wooden jetty dock & cozy shore boulders) placed asymmetrically — never in a circle!
+ * - Soft drifting low-poly clouds (occluding tile numbers below them!)
+ * - Flapping seabirds & bobbing Viking longships sailing strictly head-first along their paths!
  */
 export function buildLivingEnvironment(scene: THREE.Scene): AnimatedEnvHandle {
   const root = new THREE.Group();
   root.name = 'norguard-living-env';
   scene.add(root);
 
-  const rockColors = [0x4c6173, 0x556c7e, 0x465b6c, 0x5d7280];
-  const snowMat = new THREE.MeshStandardMaterial({
-    color: 0xeaf4f8,
-    roughness: 0.9,
-    metalness: 0.0,
-    flatShading: true,
-  });
-  const pineMatDark = new THREE.MeshStandardMaterial({
-    color: 0x2d5438,
-    roughness: 0.88,
-    flatShading: true,
-  });
-  const pineMatLight = new THREE.MeshStandardMaterial({
-    color: 0x3b6e42,
-    roughness: 0.88,
-    flatShading: true,
-  });
+  const rockDark = new THREE.MeshStandardMaterial({ color: 0x3b4f60, roughness: 0.94, flatShading: true });
+  const rockMid = new THREE.MeshStandardMaterial({ color: 0x526878, roughness: 0.92, flatShading: true });
+  const rockLight = new THREE.MeshStandardMaterial({ color: 0x6f8390, roughness: 0.9, flatShading: true });
+  const grassMat = new THREE.MeshStandardMaterial({ color: 0x4f7146, roughness: 0.92, flatShading: true });
+  const sandMat = new THREE.MeshStandardMaterial({ color: 0xcab88c, roughness: 0.92, flatShading: true });
+  const pineDark = new THREE.MeshStandardMaterial({ color: 0x244d31, roughness: 0.9, flatShading: true });
+  const pineMid = new THREE.MeshStandardMaterial({ color: 0x31663c, roughness: 0.88, flatShading: true });
+  const pineLight = new THREE.MeshStandardMaterial({ color: 0x437c46, roughness: 0.86, flatShading: true });
+  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5c3c22, roughness: 0.92 });
+  const dockMat = new THREE.MeshStandardMaterial({ color: 0x7c5330, roughness: 0.86 });
   const foamCollarMat = new THREE.MeshBasicMaterial({
-    color: 0xeffaff,
+    color: 0xb9d8e3,
     transparent: true,
-    opacity: 0.65,
+    opacity: 0.28,
     side: THREE.DoubleSide,
   });
 
-  // 1. Distant Fjord Mountain Ring (soft atmospheric peaks framing the horizon!)
-  const mountainRing = new THREE.Group();
-  const peakCount = 22;
-  for (let i = 0; i < peakCount; i++) {
-    const angle = (i / peakCount) * Math.PI * 2 + (seeded(i * 5.3) - 0.5) * 0.18;
-    const dist = 36 + seeded(i * 11.7) * 18;
-    const height = 5.5 + seeded(i * 7.1) * 10.5;
-    const radius = 5.0 + seeded(i * 3.9) * 5.8;
-
-    const peakGroup = new THREE.Group();
-    const rockMat = new THREE.MeshStandardMaterial({
-      color: rockColors[i % rockColors.length]!,
-      roughness: 0.94,
-      flatShading: true,
-    });
-    const mGeo = new THREE.ConeGeometry(radius, height, 6 + (i % 2));
-    // Subtle organic asymmetry on peak vertices
-    const pos = mGeo.attributes.position!;
-    for (let v = 0; v < pos.count; v++) {
-      const vx = pos.getX(v);
-      const vy = pos.getY(v);
-      const vz = pos.getZ(v);
-      if (vy < height * 0.4) {
-        const j = 0.82 + seeded(i * 97 + v * 13) * 0.36;
-        pos.setXYZ(v, vx * j, vy, vz * j);
-      }
-    }
-    mGeo.computeVertexNormals();
-    const base = new THREE.Mesh(mGeo, rockMat);
-    base.position.y = height / 2 - 0.8;
-    peakGroup.add(base);
-
-    // Snow cap on taller peaks!
-    if (height > 8.5) {
-      const capH = height * 0.36;
-      const capR = radius * 0.36;
-      const cap = new THREE.Mesh(new THREE.ConeGeometry(capR, capH, 6 + (i % 2)), snowMat);
-      cap.position.y = height - capH / 2 - 0.72;
-      peakGroup.add(cap);
-    }
-
-    // Secondary shoulder ridge
-    const subH = height * (0.45 + seeded(i * 19.3) * 0.25);
-    const subR = radius * 0.6;
-    const sub = new THREE.Mesh(new THREE.ConeGeometry(subR, subH, 5), rockMat);
-    sub.position.set(radius * 0.45, subH / 2 - 0.9, radius * 0.2);
-    peakGroup.add(sub);
-
-    peakGroup.position.set(Math.cos(angle) * dist, 0, Math.sin(angle) * dist);
-    peakGroup.rotation.y = seeded(i * 23.1) * Math.PI * 2;
-    mountainRing.add(peakGroup);
-  }
-  root.add(mountainRing);
-
-  // 2. Mid-distance Basalt Sea Stacks & Tiny Pine Skerries (with waterline foam collars!)
-  const skerryRing = new THREE.Group();
   const foamRings: Array<{ mesh: THREE.Mesh; phase: number }> = [];
-  const skerryCount = 12;
-  for (let i = 0; i < skerryCount; i++) {
-    const angle = (i / skerryCount) * Math.PI * 2 + 0.28 + (seeded(i * 8.9) - 0.5) * 0.25;
-    const dist = 22 + seeded(i * 14.3) * 9;
-    const sg = new THREE.Group();
-    const r = 0.85 + seeded(i * 4.1) * 1.15;
-    const h = 0.9 + seeded(i * 6.7) * 1.8;
 
-    const rock = new THREE.Mesh(
-      new THREE.DodecahedronGeometry(r, 0),
-      new THREE.MeshStandardMaterial({
-        color: i % 2 === 0 ? 0x5c686e : 0x4f5c63,
-        roughness: 0.92,
-        flatShading: true,
-      }),
+  const peakMat = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.92,
+    metalness: 0.02,
+    flatShading: true,
+  });
+  const waterfallMat = new THREE.MeshBasicMaterial({
+    color: 0xdff6ff,
+    transparent: true,
+    opacity: 0.72,
+    side: THREE.DoubleSide,
+  });
+  const mistMat = new THREE.MeshBasicMaterial({
+    color: 0xeef9ff,
+    transparent: true,
+    opacity: 0.42,
+  });
+
+  /**
+   * Sculpted Alpine fjord peak with:
+   * - Multi-ring radial ridges, sharp arêtes, eroded gullies & cliff terraces
+   * - Vertex-colored geology (wet dark basalt -> slate granite -> mossy ledges -> organic snow gullies!)
+   */
+  const buildDetailedPeak = (
+    r: number,
+    h: number,
+    hasSnow: boolean,
+    seedBase: number,
+    ridgeCount = 4,
+  ) => {
+    const segR = 16;
+    const segH = 8;
+    const geo = new THREE.CylinderGeometry(r * 0.04, r, h, segR, segH, false);
+    const pos = geo.attributes.position!;
+    const colors = new Float32Array(pos.count * 3);
+
+    const cWetBasalt = new THREE.Color(0x283642);
+    const cSlateDark = new THREE.Color(0x3f5262);
+    const cGranite = new THREE.Color(0x5b7080);
+    const cSunRock = new THREE.Color(0x748591);
+    const cMoss = new THREE.Color(0x4c6e45);
+    const cSnow = new THREE.Color(0xeef5f8);
+    const cSnowShade = new THREE.Color(0xcadbe6);
+    const tmp = new THREE.Color();
+
+    for (let v = 0; v < pos.count; v++) {
+      let vx = pos.getX(v);
+      let vy = pos.getY(v);
+      let vz = pos.getZ(v);
+
+      const u = Math.max(0, Math.min(1, (vy + h / 2) / h)); // 0 = sea base, 1 = sharp summit
+      const angle = Math.atan2(vz, vx);
+      const rad = Math.hypot(vx, vz);
+
+      // Sharp knife-edge arêtes + gullies carved vertically down the mountain flanks!
+      const ridgeWave = Math.abs(Math.sin(angle * ridgeCount * 0.5 + seedBase * 0.37));
+      const fineRidge = Math.sin(angle * (ridgeCount + 3) + u * 4.2 + seedBase) * 0.09;
+      const terrace = Math.sin(u * Math.PI * 5.0 + seedBase * 0.1) * 0.045 * (1 - u);
+      const jitter = (seeded(seedBase + v * 13.7) - 0.5) * 0.12 * (1 - u * 0.7);
+
+      // Dramatic sweeping concave Alpine slope profile (steep near summit, flaring broad foothills!)
+      const slopeFlare = Math.pow(1 - u, 1.32) / Math.max(0.05, 1 - u);
+      const profileScale = (u > 0.98 ? 1.0 : Math.min(1.42, 0.78 + slopeFlare * 0.25)) *
+        (0.8 + ridgeWave * 0.32 + fineRidge + terrace + jitter);
+
+      if (rad > 0.001) {
+        vx *= profileScale;
+        vz *= profileScale;
+      }
+
+      // Slight summit lean & asymmetry so no two peaks ever look like symmetrical cones
+      const leanX = Math.sin(seedBase * 1.3) * u * r * 0.16;
+      const leanZ = Math.cos(seedBase * 0.9) * u * r * 0.14;
+      vx += leanX;
+      vz += leanZ;
+
+      // Subtle rocky ledge vertical displacement
+      if (u > 0.05 && u < 0.95) {
+        vy += (seeded(seedBase * 3 + v * 7.1) - 0.5) * (h * 0.032);
+      }
+      pos.setXYZ(v, vx, vy, vz);
+
+      // Geological & snowline vertex coloring!
+      const gullyFactor = 1 - ridgeWave; // 1 = deep gully where snow lingers lower!
+      const sunFacing = Math.max(0, Math.cos(angle - 0.7));
+      const snowLine = hasSnow
+        ? 0.56 - gullyFactor * 0.22 + sunFacing * 0.08 + (seeded(seedBase + angle * 5) - 0.5) * 0.06
+        : 1.5;
+
+      if (u >= snowLine) {
+        tmp.copy(cSnowShade).lerp(cSnow, 0.4 + sunFacing * 0.6);
+      } else if (u < 0.14) {
+        tmp.copy(cWetBasalt).lerp(cSlateDark, u / 0.14);
+      } else if (u < 0.26 && ridgeWave < 0.65) {
+        tmp.copy(cMoss).lerp(cSlateDark, (u - 0.14) / 0.12);
+      } else {
+        const rockMix = (u - 0.14) / 0.55;
+        tmp.copy(cSlateDark).lerp(sunFacing > 0.45 ? cSunRock : cGranite, Math.max(0, Math.min(1, rockMix)));
+      }
+      colors[v * 3] = tmp.r;
+      colors[v * 3 + 1] = tmp.g;
+      colors[v * 3 + 2] = tmp.b;
+    }
+
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    geo.computeVertexNormals();
+
+    const pg = new THREE.Group();
+    const mesh = new THREE.Mesh(geo, peakMat);
+    mesh.position.y = h / 2 - 0.9;
+    pg.add(mesh);
+    return pg;
+  };
+
+  // 1. Asymmetric Sweeping Nordic Mountain Massifs (18 richly sculpted multi-tier ranges!)
+  const mountainWorld = new THREE.Group();
+  const mountainSpecs: Array<[number, number, number, number, boolean, boolean]> = [
+    // Northern sweeping fjord spine (tall alpine wall with sheer waterfalls!)
+    [-28, -54, 8.2, 18.5, true, false],
+    [-16, -58, 9.8, 23.5, true, true],
+    [-3, -52, 7.8, 16.5, true, false],
+    [10, -57, 9.4, 21.8, true, true],
+    [23, -51, 7.6, 16.8, true, false],
+    [35, -46, 6.8, 14.0, true, false],
+    [-39, -44, 6.6, 13.8, true, false],
+    // Western headland chain
+    [-54, -28, 8.2, 17.5, true, true],
+    [-58, -14, 7.2, 15.0, true, false],
+    [-51, -1, 6.2, 12.0, true, false],
+    [-60, 14, 7.5, 14.4, true, false],
+    [-44, 24, 5.6, 9.8, false, false],
+    // Far Eastern alpine ridge
+    [54, -26, 8.8, 19.2, true, true],
+    [60, -10, 7.4, 15.6, true, false],
+    [52, 7, 6.4, 12.8, true, false],
+    [62, 22, 6.8, 11.4, false, false],
+  ];
+
+  mountainSpecs.forEach(([x, z, r, h, snow, hasWaterfall], i) => {
+    const cluster = new THREE.Group();
+    cluster.add(buildDetailedPeak(r, h, snow, i * 131 + 7, 4 + (i % 3)));
+
+    // Twin jagged buttress spurs & secondary sub-summits!
+    const sh1 = buildDetailedPeak(r * 0.62, h * 0.62, snow && h > 13, i * 217 + 3, 3 + (i % 2));
+    sh1.position.set(r * (i % 2 === 0 ? 0.56 : -0.52), 0, r * 0.22);
+    cluster.add(sh1);
+
+    const sh2 = buildDetailedPeak(r * 0.5, h * 0.44, snow && h > 17, i * 311 + 5, 4);
+    sh2.position.set(r * (i % 2 === 0 ? -0.46 : 0.48), 0, -r * 0.24);
+    cluster.add(sh2);
+
+    // Broad grassy headland apron + rocky talus skirt
+    const apron = new THREE.Mesh(
+      new THREE.CylinderGeometry(r * 0.84, r * 1.24, 1.45, 10),
+      grassMat,
     );
-    rock.scale.set(1.15, h / r * 0.55, 0.95);
-    rock.position.y = h * 0.2 - 0.15;
-    rock.castShadow = true;
-    rock.receiveShadow = true;
-    sg.add(rock);
+    apron.position.y = 0.22;
+    cluster.add(apron);
 
-    // Grassy crown & 1-2 miniature pine trees on larger skerries
-    if (i % 2 === 0) {
-      const tuft = new THREE.Mesh(
-        new THREE.CylinderGeometry(r * 0.72, r * 0.88, 0.24, 7),
-        new THREE.MeshStandardMaterial({ color: 0x5e8240, roughness: 0.9, flatShading: true }),
+    // Layered sea-cliff boulders around shoreline
+    for (let b = 0; b < 4; b++) {
+      const ba = seeded(i * 53 + b * 17) * Math.PI * 2;
+      const br = r * (1.02 + seeded(i * 29 + b) * 0.25);
+      const boulder = new THREE.Mesh(
+        new THREE.DodecahedronGeometry(0.65 + seeded(i + b * 5) * 0.55, 0),
+        b % 2 === 0 ? rockDark : rockMid,
       );
-      tuft.position.y = h * 0.55;
-      sg.add(tuft);
-      for (let tp = 0; tp < 2; tp++) {
-        const cone = new THREE.Mesh(
-          new THREE.ConeGeometry(0.28 - tp * 0.06, 0.78 - tp * 0.15, 6),
-          tp === 0 ? pineMatDark : pineMatLight,
+      boulder.scale.set(1.3, 0.72, 1.0);
+      boulder.position.set(Math.cos(ba) * br, 0.16, Math.sin(ba) * br);
+      cluster.add(boulder);
+    }
+
+    // Lush 9-tree tiered Nordic conifer foothill groves!
+    for (let tp = 0; tp < 9; tp++) {
+      const ta = seeded(i * 37 + tp * 11) * Math.PI * 2;
+      const tr = r * (0.52 + seeded(i * 19 + tp * 7) * 0.46);
+      const th = 1.4 + seeded(i * 23 + tp * 3) * 1.0;
+      const p = new THREE.Mesh(
+        new THREE.ConeGeometry(0.46 + seeded(tp) * 0.2, th, 7),
+        tp % 3 === 0 ? pineDark : tp % 3 === 1 ? pineMid : pineLight,
+      );
+      p.position.set(Math.cos(ta) * tr, 0.92 + th * 0.42, Math.sin(ta) * tr);
+      cluster.add(p);
+      // Secondary upper crown tier on taller pines
+      if (tp % 2 === 0) {
+        const cap = new THREE.Mesh(
+          new THREE.ConeGeometry(0.32, th * 0.65, 6),
+          pineLight,
         );
-        cone.position.set((tp - 0.5) * 0.42, h * 0.65 + 0.42, (seeded(i + tp) - 0.5) * 0.25);
-        cone.castShadow = true;
-        sg.add(cone);
+        cap.position.set(Math.cos(ta) * tr, 0.92 + th * 0.85, Math.sin(ta) * tr);
+        cluster.add(cap);
       }
     }
 
-    // Animated white foam collar at waterline
-    const collar = new THREE.Mesh(new THREE.RingGeometry(r * 0.98, r * 1.32, 16), foamCollarMat.clone());
+    // Shimmering alpine waterfall ribbon plunging down sheer cliffs on tall fjord peaks!
+    if (hasWaterfall) {
+      const wfH = h * 0.46;
+      const wf = new THREE.Mesh(new THREE.PlaneGeometry(0.95, wfH), waterfallMat);
+      wf.position.set(0, wfH / 2 + 0.2, r * 0.64);
+      wf.rotation.x = -0.22;
+      cluster.add(wf);
+      const mist = new THREE.Mesh(new THREE.SphereGeometry(0.95, 8, 6), mistMat);
+      mist.scale.set(1.5, 0.42, 1.1);
+      mist.position.set(0, 0.25, r * 0.92);
+      cluster.add(mist);
+    }
+
+    const collar = new THREE.Mesh(
+      new THREE.RingGeometry(r * 1.12, r * 1.44, 20),
+      foamCollarMat.clone(),
+    );
+    collar.rotation.x = -Math.PI / 2;
+    collar.position.y = 0.05;
+    cluster.add(collar);
+    foamRings.push({ mesh: collar, phase: i * 0.9 });
+
+    cluster.position.set(x, 0, z);
+    cluster.rotation.y = seeded(i * 29.1) * Math.PI * 2;
+    mountainWorld.add(cluster);
+  });
+  root.add(mountainWorld);
+
+  // 2. Just 3 Richly Detailed Hero Fjord Islands (Asymmetric — zero circular ring!)
+  const islandWorld = new THREE.Group();
+  const buildHeroPine = (x: number, y: number, z: number, sc: number) => {
+    const g = new THREE.Group();
+    g.position.set(x, y, z);
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.08 * sc, 0.11 * sc, 0.45 * sc, 6), trunkMat);
+    trunk.position.y = 0.22 * sc;
+    g.add(trunk);
+    const c1 = new THREE.Mesh(new THREE.ConeGeometry(0.46 * sc, 0.62 * sc, 7), pineDark);
+    c1.position.y = 0.58 * sc;
+    c1.castShadow = true;
+    g.add(c1);
+    const c2 = new THREE.Mesh(new THREE.ConeGeometry(0.35 * sc, 0.5 * sc, 7), pineMid);
+    c2.position.y = 0.9 * sc;
+    c2.castShadow = true;
+    g.add(c2);
+    const c3 = new THREE.Mesh(new THREE.ConeGeometry(0.24 * sc, 0.4 * sc, 6), pineLight);
+    c3.position.y = 1.18 * sc;
+    c3.castShadow = true;
+    g.add(c3);
+    return g;
+  };
+
+  const heroIslandSpecs: Array<{ x: number; z: number; scale: number; hasTower: boolean; hasDock: boolean }> = [
+    { x: -24, z: -18, scale: 1.35, hasTower: true, hasDock: true },
+    { x: 27, z: -11, scale: 1.18, hasTower: false, hasDock: true },
+    { x: -16, z: 27, scale: 1.05, hasTower: true, hasDock: false },
+  ];
+
+  heroIslandSpecs.forEach((spec, idx) => {
+    const ig = new THREE.Group();
+
+    // Multi-tier sculpted basalt cliff base + sandy cove shelf + grassy plateau
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(2.7, 3.2, 1.1, 9), rockDark);
+    base.position.y = 0.35;
+    base.castShadow = true;
+    base.receiveShadow = true;
+    ig.add(base);
+
+    const sand = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.85, 0.3, 8), sandMat);
+    sand.position.set(1.45, 0.14, 1.05);
+    ig.add(sand);
+
+    const cliffMid = new THREE.Mesh(new THREE.CylinderGeometry(1.9, 2.3, 1.25, 8), rockMid);
+    cliffMid.position.set(-0.45, 1.05, -0.35);
+    cliffMid.castShadow = true;
+    ig.add(cliffMid);
+
+    const grassLow = new THREE.Mesh(new THREE.CylinderGeometry(2.45, 2.6, 0.28, 9), grassMat);
+    grassLow.position.y = 0.92;
+    grassLow.receiveShadow = true;
+    ig.add(grassLow);
+
+    const grassHigh = new THREE.Mesh(new THREE.CylinderGeometry(1.75, 1.9, 0.26, 8), grassMat);
+    grassHigh.position.set(-0.45, 1.72, -0.35);
+    grassHigh.receiveShadow = true;
+    ig.add(grassHigh);
+
+    // Rich 7-tree layered conifer grove
+    const trees: Array<[number, number, number, number]> = [
+      [-1.1, 1.82, -0.8, 0.95],
+      [-0.4, 1.82, -1.25, 0.78],
+      [-1.3, 1.82, 0.15, 0.7],
+      [0.45, 1.82, -0.65, 0.85],
+      [1.25, 1.02, -0.9, 0.72],
+      [1.65, 1.02, -0.1, 0.6],
+      [-0.1, 1.02, 1.45, 0.68],
+    ];
+    for (const [tx, ty, tz, sc] of trees) {
+      ig.add(buildHeroPine(tx, ty, tz, sc));
+    }
+
+    // Coastal boulders
+    for (let b = 0; b < 4; b++) {
+      const ba = seeded(idx * 17 + b * 5) * Math.PI * 2;
+      const br = 2.65 + seeded(idx * 11 + b) * 0.45;
+      const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.32 + seeded(b) * 0.2, 0), b % 2 === 0 ? rockMid : rockLight);
+      rock.scale.set(1.3, 0.65, 1.0);
+      rock.position.set(Math.cos(ba) * br, 0.12, Math.sin(ba) * br);
+      ig.add(rock);
+    }
+
+    // Optional stone watchtower / glowing beacon lighthouse
+    if (spec.hasTower) {
+      const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.46, 1.45, 8), rockLight);
+      tower.position.set(-0.35, 2.52, -0.15);
+      tower.castShadow = true;
+      ig.add(tower);
+      const roof = new THREE.Mesh(new THREE.ConeGeometry(0.5, 0.56, 8), new THREE.MeshStandardMaterial({ color: 0x9e3a28, roughness: 0.78, flatShading: true }));
+      roof.position.set(-0.35, 3.5, -0.15);
+      roof.castShadow = true;
+      ig.add(roof);
+      const brazier = new THREE.Mesh(
+        new THREE.SphereGeometry(0.16, 8, 8),
+        new THREE.MeshBasicMaterial({ color: 0xffd578 }),
+      );
+      brazier.position.set(-0.35, 3.16, 0.26);
+      ig.add(brazier);
+    }
+
+    // Optional wooden jetty pier + moored timber posts
+    if (spec.hasDock) {
+      const pier = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.14, 1.9), dockMat);
+      pier.position.set(2.35, 0.26, 1.55);
+      pier.rotation.y = 0.65;
+      ig.add(pier);
+      for (const [px, pz] of [[2.8, 2.2], [3.2, 1.9], [2.05, 1.45]]) {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.58, 6), trunkMat);
+        post.position.set(px!, 0.24, pz!);
+        ig.add(post);
+      }
+    }
+
+    // Soft foam ring wrapping the shoreline
+    const collar = new THREE.Mesh(new THREE.RingGeometry(2.95, 3.65, 22), foamCollarMat.clone());
     collar.rotation.x = -Math.PI / 2;
     collar.position.y = 0.04;
-    sg.add(collar);
-    foamRings.push({ mesh: collar, phase: seeded(i * 3.3) * Math.PI * 2 });
+    ig.add(collar);
+    foamRings.push({ mesh: collar, phase: idx * 2.1 });
 
-    sg.position.set(Math.cos(angle) * dist, 0, Math.sin(angle) * dist);
-    sg.rotation.y = seeded(i * 9.7) * Math.PI * 2;
-    skerryRing.add(sg);
-  }
-  root.add(skerryRing);
+    ig.scale.setScalar(spec.scale);
+    ig.position.set(spec.x, 0, spec.z);
+    ig.rotation.y = idx * 1.9 + 0.4;
+    islandWorld.add(ig);
+  });
+  root.add(islandWorld);
 
-  // 3. Soft Drifting Stylized Low-Poly Clouds (Dorfromantik pastel warmth!)
+  // 3. Soft Drifting Low-Poly Clouds (occluding tile numbers below them!)
   const cloudMat = new THREE.MeshStandardMaterial({
-    color: 0xfbf8f2,
+    color: 0xf4f1ea,
     roughness: 0.95,
     metalness: 0.0,
     transparent: true,
-    opacity: 0.9,
+    opacity: 0.92,
     flatShading: true,
   });
   const clouds: Array<{ group: THREE.Group; baseX: number; baseZ: number; speed: number; range: number; baseY: number; phase: number }> = [];
-  for (let i = 0; i < 16; i++) {
+  for (let i = 0; i < 14; i++) {
     const cg = new THREE.Group();
-    const puffs = 3 + Math.floor(seeded(i * 2.9) * 4);
+    const puffs = 3 + Math.floor(seeded(i * 2.9) * 3);
     for (let p = 0; p < puffs; p++) {
-      const pr = 1.0 + seeded(i * 17 + p * 3.1) * 1.25;
+      const pr = 1.05 + seeded(i * 17 + p * 3.1) * 1.25;
       const puff = new THREE.Mesh(new THREE.IcosahedronGeometry(pr, 1), cloudMat);
-      puff.scale.set(1.25, 0.58 + seeded(i + p) * 0.2, 0.95);
+      puff.scale.set(1.28, 0.56 + seeded(i + p) * 0.18, 0.95);
       puff.position.set(
-        (p - (puffs - 1) / 2) * 1.35 + (seeded(i * 5 + p) - 0.5) * 0.5,
-        (seeded(i * 7 + p) - 0.35) * 0.5,
-        (seeded(i * 11 + p) - 0.5) * 0.9,
+        (p - (puffs - 1) / 2) * 1.38 + (seeded(i * 5 + p) - 0.5) * 0.45,
+        (seeded(i * 7 + p) - 0.35) * 0.45,
+        (seeded(i * 11 + p) - 0.5) * 0.85,
       );
       cg.add(puff);
     }
-    const angle = (i / 16) * Math.PI * 2;
-    const dist = 16 + seeded(i * 13.7) * 26;
-    const bx = Math.cos(angle) * dist;
-    const bz = Math.sin(angle) * dist;
-    const by = 10.5 + seeded(i * 6.3) * 5.8;
+    const bx = (seeded(i * 13.7) - 0.5) * 92;
+    const bz = (seeded(i * 19.3) - 0.5) * 86;
+    const by = 8.4 + seeded(i * 6.3) * 5.2;
     cg.position.set(bx, by, bz);
     cg.scale.setScalar(0.85 + seeded(i * 4.7) * 0.65);
     root.add(cg);
@@ -196,18 +428,19 @@ export function buildLivingEnvironment(scene: THREE.Scene): AnimatedEnvHandle {
       baseX: bx,
       baseZ: bz,
       speed: 0.28 + seeded(i * 8.1) * 0.32,
-      range: 52,
+      range: 62,
       baseY: by,
       phase: seeded(i * 2.3) * Math.PI * 2,
     });
   }
 
-  // 4. Soaring Animated Seabirds / Nordic Gulls (graceful wing-flapping flocks!)
+  // 4. Soaring Animated Seabirds (flying STRICTLY HEAD-FIRST along elliptical tangent!)
   interface Bird {
     group: THREE.Group;
     leftWing: THREE.Mesh;
     rightWing: THREE.Mesh;
-    orbitRadius: number;
+    orbitRadiusX: number;
+    orbitRadiusZ: number;
     orbitSpeed: number;
     height: number;
     phase: number;
@@ -217,32 +450,33 @@ export function buildLivingEnvironment(scene: THREE.Scene): AnimatedEnvHandle {
   const wingGeo = new THREE.BufferGeometry();
   wingGeo.setAttribute(
     'position',
-    new THREE.BufferAttribute(new Float32Array([0, 0, 0.08, 0.34, 0, -0.04, 0, 0, -0.1]), 3),
+    new THREE.BufferAttribute(new Float32Array([0, 0, 0.1, 0.36, 0, -0.05, 0, 0, -0.08]), 3),
   );
   wingGeo.computeVertexNormals();
   const birds: Bird[] = [];
-  for (let i = 0; i < 9; i++) {
+  for (let i = 0; i < 8; i++) {
     const bg = new THREE.Group();
     const lw = new THREE.Mesh(wingGeo, birdMat);
     lw.scale.x = -1;
     const rw = new THREE.Mesh(wingGeo, birdMat);
     bg.add(lw, rw);
-    const sc = 0.72 + seeded(i * 5.1) * 0.55;
-    bg.scale.setScalar(sc);
+    bg.scale.setScalar(0.75 + seeded(i * 5.1) * 0.5);
     root.add(bg);
+    const rx = 9 + seeded(i * 7.3) * 14;
     birds.push({
       group: bg,
       leftWing: lw,
       rightWing: rw,
-      orbitRadius: 7.5 + seeded(i * 7.3) * 10.5,
-      orbitSpeed: (0.14 + seeded(i * 3.7) * 0.12) * (i % 2 === 0 ? 1 : -1),
-      height: 3.4 + seeded(i * 9.1) * 3.2,
+      orbitRadiusX: rx,
+      orbitRadiusZ: rx * 0.72,
+      orbitSpeed: (0.13 + seeded(i * 3.7) * 0.11) * (i % 2 === 0 ? 1 : -1),
+      height: 3.6 + seeded(i * 9.1) * 3.0,
       phase: seeded(i * 12.1) * Math.PI * 2,
-      flapSpeed: 5.5 + seeded(i * 4.3) * 2.5,
+      flapSpeed: 5.5 + seeded(i * 4.3) * 2.4,
     });
   }
 
-  // 5. Charming Miniature Bobbing Viking Longships (sailing outside the playable archipelago!)
+  // 5. Bobbing Miniature Viking Longships (sailing strictly BOW-FIRST along their tangent!)
   function createStripedSailTexture(stripeHex: string): THREE.CanvasTexture {
     const c = document.createElement('canvas');
     c.width = 128;
@@ -251,10 +485,9 @@ export function buildLivingEnvironment(scene: THREE.Scene): AnimatedEnvHandle {
     const stripes = 6;
     const sw = c.width / stripes;
     for (let s = 0; s < stripes; s++) {
-      ctx.fillStyle = s % 2 === 0 ? '#f4ebd9' : stripeHex;
+      ctx.fillStyle = s % 2 === 0 ? '#f0e7d4' : stripeHex;
       ctx.fillRect(s * sw, 0, sw + 1, c.height);
     }
-    // Subtle woven shadow gradient
     const g = ctx.createLinearGradient(0, 0, 0, c.height);
     g.addColorStop(0, 'rgba(0,0,0,0.08)');
     g.addColorStop(0.5, 'rgba(255,255,255,0.12)');
@@ -272,13 +505,11 @@ export function buildLivingEnvironment(scene: THREE.Scene): AnimatedEnvHandle {
     const trimMat = new THREE.MeshStandardMaterial({ color: 0x9a6434, roughness: 0.8, flatShading: true });
     const mastMat = new THREE.MeshStandardMaterial({ color: 0x4f3018, roughness: 0.9 });
 
-    // Clinker-style curved wooden hull
     const hull = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.22, 1.38), hullMat);
     hull.position.y = 0.08;
     hull.castShadow = true;
     ship.add(hull);
 
-    // Sweeping bow & stern prows
     const prowF = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.56, 4), trimMat);
     prowF.rotation.x = Math.PI * 0.32;
     prowF.position.set(0, 0.28, 0.78);
@@ -289,7 +520,6 @@ export function buildLivingEnvironment(scene: THREE.Scene): AnimatedEnvHandle {
     prowB.position.set(0, 0.24, -0.76);
     ship.add(prowB);
 
-    // Tiny painted round shields along the gunwales!
     const shieldMat1 = new THREE.MeshStandardMaterial({ color: sailColor, roughness: 0.55 });
     const shieldMat2 = new THREE.MeshStandardMaterial({ color: 0xe6c16c, roughness: 0.5 });
     for (let s = 0; s < 4; s++) {
@@ -304,7 +534,6 @@ export function buildLivingEnvironment(scene: THREE.Scene): AnimatedEnvHandle {
       }
     }
 
-    // Mast & billowing striped Nordic square sail
     const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.036, 1.12, 6), mastMat);
     mast.position.y = 0.64;
     mast.castShadow = true;
@@ -320,7 +549,7 @@ export function buildLivingEnvironment(scene: THREE.Scene): AnimatedEnvHandle {
     for (let v = 0; v < sp.count; v++) {
       const vx = sp.getX(v);
       const vy = sp.getY(v);
-      const bulge = Math.cos((vx / 0.42) * 1.1) * Math.cos((vy / 0.36) * 1.05) * 0.16;
+      const bulge = Math.cos((vx / 0.42) * 1.1) * Math.cos((vy / 0.36) * 1.05) * 0.18;
       sp.setZ(v, bulge);
     }
     sailGeo.computeVertexNormals();
@@ -336,10 +565,9 @@ export function buildLivingEnvironment(scene: THREE.Scene): AnimatedEnvHandle {
     sail.castShadow = true;
     ship.add(sail);
 
-    // Subtle trailing foam wake ring beneath the hull
     const wake = new THREE.Mesh(
       new THREE.RingGeometry(0.38, 0.72, 16),
-      new THREE.MeshBasicMaterial({ color: 0xf4fbff, transparent: true, opacity: 0.42, side: THREE.DoubleSide }),
+      new THREE.MeshBasicMaterial({ color: 0xf0faff, transparent: true, opacity: 0.4, side: THREE.DoubleSide }),
     );
     wake.rotation.x = -Math.PI / 2;
     wake.scale.set(0.7, 1.45, 1);
@@ -349,30 +577,28 @@ export function buildLivingEnvironment(scene: THREE.Scene): AnimatedEnvHandle {
     return { ship, sail };
   }
 
-  const ships: Array<{ ship: THREE.Group; sail: THREE.Mesh; radius: number; speed: number; phase: number }> = [];
+  const ships: Array<{ ship: THREE.Group; sail: THREE.Mesh; radiusX: number; radiusZ: number; speed: number; phase: number; offsetX: number; offsetZ: number }> = [];
   const shipDefs = [
-    { color: '#b43c2f', radius: 13.5, speed: 0.055, phase: 0.4 },
-    { color: '#2b5f8c', radius: 15.8, speed: -0.042, phase: 3.4 },
+    { color: '#b43c2f', radiusX: 19, radiusZ: 13, speed: 0.048, phase: 0.4, offsetX: 3, offsetZ: 8 },
+    { color: '#2b5f8c', radiusX: 23, radiusZ: 14, speed: -0.038, phase: 3.1, offsetX: -4, offsetZ: 12 },
   ];
   for (const sd of shipDefs) {
     const built = buildLongship(sd.color);
     built.ship.scale.setScalar(1.08);
     root.add(built.ship);
-    ships.push({ ...built, radius: sd.radius, speed: sd.speed, phase: sd.phase });
+    ships.push({ ...built, ...sd });
   }
 
   const update = (t: number, dt: number, boardCenter: THREE.Vector3) => {
-    mountainRing.position.set(boardCenter.x, 0, boardCenter.z);
-    skerryRing.position.set(boardCenter.x, 0, boardCenter.z);
+    mountainWorld.position.set(boardCenter.x, 0, boardCenter.z);
+    islandWorld.position.set(boardCenter.x, 0, boardCenter.z);
 
-    // Gentle foam collar breathing around sea stacks
     for (const f of foamRings) {
-      const s = 1 + Math.sin(t * 2.1 + f.phase) * 0.08;
+      const s = 1 + Math.sin(t * 2.1 + f.phase) * 0.06;
       f.mesh.scale.set(s, s, 1);
-      (f.mesh.material as THREE.MeshBasicMaterial).opacity = 0.42 + Math.sin(t * 2.1 + f.phase) * 0.18;
+      (f.mesh.material as THREE.MeshBasicMaterial).opacity = 0.16 + Math.sin(t * 2.1 + f.phase) * 0.06;
     }
 
-    // Slow drifting clouds
     for (const c of clouds) {
       c.baseX += c.speed * dt;
       if (c.baseX > c.range) c.baseX = -c.range;
@@ -383,16 +609,16 @@ export function buildLivingEnvironment(scene: THREE.Scene): AnimatedEnvHandle {
       );
     }
 
-    // Soaring seabirds with sinusoidal wing-flapping!
     for (const b of birds) {
       const a = t * b.orbitSpeed + b.phase;
-      const nx = boardCenter.x + Math.cos(a) * b.orbitRadius;
-      const nz = boardCenter.z + Math.sin(a) * b.orbitRadius * 0.82;
+      const nx = boardCenter.x + Math.cos(a) * b.orbitRadiusX;
+      const nz = boardCenter.z + Math.sin(a) * b.orbitRadiusZ;
       const ny = b.height + Math.sin(t * 0.85 + b.phase) * 0.42;
+      const vx = -Math.sin(a) * b.orbitRadiusX * b.orbitSpeed;
+      const vz = Math.cos(a) * b.orbitRadiusZ * b.orbitSpeed;
       b.group.position.set(nx, ny, nz);
-      const dirSign = b.orbitSpeed >= 0 ? 1 : -1;
-      b.group.rotation.y = -a + (dirSign > 0 ? Math.PI / 2 : -Math.PI / 2);
-      // Occasional gliding pause between flaps
+      b.group.rotation.y = Math.atan2(vx, vz);
+
       const flapCycle = Math.sin(t * b.flapSpeed + b.phase);
       const glideMask = Math.max(0.25, Math.sin(t * 0.6 + b.phase * 2) * 0.5 + 0.55);
       const flapAngle = flapCycle * 0.48 * glideMask;
@@ -400,22 +626,21 @@ export function buildLivingEnvironment(scene: THREE.Scene): AnimatedEnvHandle {
       b.rightWing.rotation.z = flapAngle;
     }
 
-    // Bobbing longships cruising slowly around the outer fjord!
     for (const sh of ships) {
       const a = t * sh.speed + sh.phase;
-      const sx = boardCenter.x + Math.cos(a) * sh.radius;
-      const sz = boardCenter.z + Math.sin(a) * sh.radius;
+      const sx = boardCenter.x + sh.offsetX + Math.cos(a) * sh.radiusX;
+      const sz = boardCenter.z + sh.offsetZ + Math.sin(a) * sh.radiusZ;
+      const vx = -Math.sin(a) * sh.radiusX * sh.speed;
+      const vz = Math.cos(a) * sh.radiusZ * sh.speed;
       sh.ship.position.set(sx, 0.02 + Math.sin(t * 1.45 + sh.phase) * 0.06, sz);
-      sh.ship.rotation.y = -a + (sh.speed >= 0 ? Math.PI : 0);
-      sh.ship.rotation.z = Math.sin(t * 1.15 + sh.phase) * 0.07;
-      sh.ship.rotation.x = Math.cos(t * 1.6 + sh.phase) * 0.04;
+      sh.ship.rotation.y = Math.atan2(vx, vz);
+      sh.ship.rotation.z = Math.sin(t * 1.15 + sh.phase) * 0.06;
+      sh.ship.rotation.x = Math.cos(t * 1.6 + sh.phase) * 0.035;
       sh.sail.scale.z = 0.92 + Math.sin(t * 2.2 + sh.phase) * 0.14;
     }
   };
 
-  const setFogTint = (_fogColor: THREE.Color) => {
-    // Cloud tint responds naturally to scene hemisphere & directional lights!
-  };
+  const setFogTint = (_fogColor: THREE.Color) => {};
 
   const dispose = () => {
     scene.remove(root);

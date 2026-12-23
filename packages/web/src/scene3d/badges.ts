@@ -1,10 +1,8 @@
 import * as THREE from 'three';
 
 /**
- * Ultra-crisp high-DPI lining numeric shield & pill sprites for the 3D board.
- * Uses bold tabular sans-serif lining numerals (900 weight) with thick dark outlines
- * so friends can read every army count, creature STR, and resource amount effortlessly
- * from any camera distance or zoom level!
+ * Ultra-crisp high-DPI lining numeric shield sprites for the 3D board.
+ * `depthTest: true` so low-poly clouds naturally pass in front of and hide tile numbers!
  */
 
 const spriteTextureCache = new Map<string, THREE.CanvasTexture>();
@@ -22,7 +20,8 @@ function getCachedTexture(key: string, builder: () => HTMLCanvasElement): THREE.
 }
 
 /**
- * Circular heraldic shield coin with HUGE bold white numeral for Viking warband counts.
+ * Circular heraldic shield coin with bold white numeral for Viking warband counts.
+ * Uses depthTest: true so drifting clouds naturally occlude numbers from high angles!
  */
 export function makeCountShieldSprite(count: number, clanHex: string): THREE.Sprite {
   const key = `shield:${count}:${clanHex}`;
@@ -32,26 +31,21 @@ export function makeCountShieldSprite(count: number, clanHex: string): THREE.Spr
     c.height = 128;
     const ctx = c.getContext('2d')!;
 
-    // Soft drop shadow halo for separation against green/snow/bright tiles
     ctx.save();
     ctx.shadowColor = 'rgba(0, 0, 0, 0.72)';
     ctx.shadowBlur = 14;
     ctx.shadowOffsetY = 5;
-
-    // Outer dark ink rim
     ctx.fillStyle = '#0e0b08';
     ctx.beginPath();
     ctx.arc(64, 62, 48, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
 
-    // Clan-colored enameled outer ring
     ctx.fillStyle = clanHex;
     ctx.beginPath();
     ctx.arc(64, 62, 43, 0, Math.PI * 2);
     ctx.fill();
 
-    // Crisp bright ivory inner rim
     ctx.strokeStyle = 'rgba(255, 248, 224, 0.88)';
     ctx.lineWidth = 4;
     ctx.beginPath();
@@ -60,13 +54,11 @@ export function makeCountShieldSprite(count: number, clanHex: string): THREE.Spr
     ctx.fill();
     ctx.stroke();
 
-    // Subtle specular top gloss arc
     ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
     ctx.beginPath();
     ctx.ellipse(64, 44, 24, 12, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // HUGE crisp bold lining numeral
     const label = String(count);
     ctx.font = `900 ${label.length >= 2 ? 50 : 60}px Inter, system-ui, -apple-system, sans-serif`;
     ctx.textAlign = 'center';
@@ -79,126 +71,72 @@ export function makeCountShieldSprite(count: number, clanHex: string): THREE.Spr
     return c;
   });
 
-  const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false });
+  const mat = new THREE.SpriteMaterial({
+    map: tex,
+    transparent: true,
+    depthTest: true,
+    depthWrite: false,
+  });
   const sp = new THREE.Sprite(mat);
-  sp.renderOrder = 25;
   sp.scale.set(0.36, 0.36, 1);
   return sp;
 }
 
 /**
- * High-contrast color-coded circular resource count coin (Food / Wood / Stone).
+ * Clean crimson circular strength medallion for Creatures — NUMBER ONLY (no creature name text!).
+ * depthTest: true so drifting clouds naturally hide numbers behind them!
  */
-export function makeResourceBadgeSprite(
-  kind: 'food' | 'wood' | 'lore',
-  count: number,
-): THREE.Sprite {
-  const palette: Record<'food' | 'wood' | 'lore', { ring: string; bg: string; fg: string }> = {
-    food: { ring: '#f59e0b', bg: '#431f0d', fg: '#fff4d6' },
-    wood: { ring: '#4ade80', bg: '#15341b', fg: '#ecfdf5' },
-    lore: { ring: '#60a5fa', bg: '#102944', fg: '#eff6ff' },
-  };
-  const pal = palette[kind];
-  const key = `res:${kind}:${count}`;
+export function makeCreatureBadgeSprite(_shortName: string, strength: number): THREE.Sprite {
+  const key = `cr-num:${strength}`;
   const tex = getCachedTexture(key, () => {
     const c = document.createElement('canvas');
-    c.width = 112;
-    c.height = 112;
+    c.width = 128;
+    c.height = 128;
     const ctx = c.getContext('2d')!;
 
     ctx.save();
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.68)';
-    ctx.shadowBlur = 12;
-    ctx.shadowOffsetY = 4;
-    ctx.fillStyle = '#0e0b08';
-    ctx.beginPath();
-    ctx.arc(56, 54, 42, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-
-    ctx.fillStyle = pal.bg;
-    ctx.strokeStyle = pal.ring;
-    ctx.lineWidth = 7;
-    ctx.beginPath();
-    ctx.arc(56, 54, 36, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    const text = String(count);
-    ctx.font = '900 50px Inter, system-ui, -apple-system, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.lineWidth = 7;
-    ctx.strokeStyle = '#000000';
-    ctx.strokeText(text, 56, 57);
-    ctx.fillStyle = pal.fg;
-    ctx.fillText(text, 56, 57);
-    return c;
-  });
-
-  const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false });
-  const sp = new THREE.Sprite(mat);
-  sp.renderOrder = 22;
-  sp.scale.set(0.28, 0.28, 1);
-  return sp;
-}
-
-/**
- * Menacing crimson heraldic badge showing creature short name + HUGE bold STR number!
- */
-export function makeCreatureBadgeSprite(shortName: string, strength: number): THREE.Sprite {
-  const key = `cr:${shortName}:${strength}`;
-  const tex = getCachedTexture(key, () => {
-    const c = document.createElement('canvas');
-    c.width = 320;
-    c.height = 96;
-    const ctx = c.getContext('2d')!;
-
-    // Outer pill body
-    ctx.save();
-    ctx.shadowColor = 'rgba(0,0,0,0.75)';
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.78)';
     ctx.shadowBlur = 14;
     ctx.shadowOffsetY = 5;
-    ctx.fillStyle = '#2d0808';
-    ctx.strokeStyle = '#f87171';
-    ctx.lineWidth = 6;
+    ctx.fillStyle = '#1d0507';
     ctx.beginPath();
-    ctx.roundRect(10, 14, 298, 68, 34);
+    ctx.arc(64, 62, 48, 0, Math.PI * 2);
     ctx.fill();
-    ctx.stroke();
     ctx.restore();
 
-    // Creature name on the left
-    ctx.font = '800 30px Inter, system-ui, -apple-system, sans-serif';
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#fee2e2';
-    ctx.fillText(shortName.toUpperCase(), 32, 49);
-
-    // Bold crimson circular STR shield on the right!
-    ctx.fillStyle = '#991b1b';
-    ctx.strokeStyle = '#fde68a';
-    ctx.lineWidth = 6;
+    ctx.fillStyle = '#9f1d28';
+    ctx.strokeStyle = '#f4c66a';
+    ctx.lineWidth = 7;
     ctx.beginPath();
-    ctx.arc(266, 48, 34, 0, Math.PI * 2);
+    ctx.arc(64, 62, 42, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
-    ctx.font = '900 42px Inter, system-ui, -apple-system, sans-serif';
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+    ctx.beginPath();
+    ctx.ellipse(64, 44, 24, 11, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    const text = String(strength);
+    ctx.font = '900 58px Inter, system-ui, -apple-system, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.lineWidth = 6;
-    ctx.strokeStyle = '#1f0404';
-    ctx.strokeText(String(strength), 266, 50);
-    ctx.fillStyle = '#ffffff';
-    ctx.fillText(String(strength), 266, 50);
+    ctx.lineWidth = 8;
+    ctx.strokeStyle = '#1b0406';
+    ctx.strokeText(text, 64, 65);
+    ctx.fillStyle = '#fffaf0';
+    ctx.fillText(text, 64, 65);
     return c;
   });
 
-  const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false });
+  const mat = new THREE.SpriteMaterial({
+    map: tex,
+    transparent: true,
+    depthTest: true,
+    depthWrite: false,
+  });
   const sp = new THREE.Sprite(mat);
-  sp.renderOrder = 26;
-  sp.scale.set(0.96, 0.29, 1);
+  sp.scale.set(0.38, 0.38, 1);
   return sp;
 }
 
@@ -243,9 +181,13 @@ export function makeCrispPillSprite(
     return c;
   });
 
-  const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false });
+  const mat = new THREE.SpriteMaterial({
+    map: tex,
+    transparent: true,
+    depthTest: true,
+    depthWrite: false,
+  });
   const sp = new THREE.Sprite(mat);
-  sp.renderOrder = 24;
   sp.scale.set(scaleX, scaleY, 1);
   return sp;
 }

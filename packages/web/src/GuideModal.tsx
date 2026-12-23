@@ -45,15 +45,15 @@ export function GuideModal({ onClose }: GuideModalProps) {
         <div className="guide-body">
           {page === 0 && (
             <div className="guide-section">
-              <p><b>Norguard: Uncharted Lands</b> is a 2–5 player Nordic territory-control deckbuilder played over <b>7 Years</b>.</p>
+              <p><b>Norguard: Uncharted Lands</b> is a 2–5 player Nordic territory-control deckbuilder played over <b>10 Years</b>.</p>
               <div className="guide-grid-2">
                 <div className="guide-box">
                   <h4>Instant Domination Win</h4>
                   <p>Control <b>3 Closed Territories</b> that each contain at least <b>1 Large Building</b> (octagon slot). Game ends immediately.</p>
                 </div>
                 <div className="guide-box">
-                  <h4>Year 7 Fame Victory</h4>
-                  <p>Otherwise, after Year 7 Harvest &amp; Achievement scoring, the highest <b><FameIcon size={12} /> Fame</b> wins (minus <b>-5</b> per Unrest card).</p>
+                  <h4>Year 10 Fame Victory</h4>
+                  <p>Otherwise, after Year 10 Harvest &amp; Achievement scoring, the highest <b><FameIcon size={12} /> Fame</b> wins (minus <b>-5</b> per Unrest card).</p>
                 </div>
               </div>
               <div className="guide-box">
@@ -66,7 +66,7 @@ export function GuideModal({ onClose }: GuideModalProps) {
           {page === 1 && (
             <div className="guide-section">
               <ol className="guide-steps">
-                <li><b>Start of Year:</b> Draw 4 cards (+1 per Longhouse or Menhir). Market displays Development cards (or Achievement cards in Year 7).</li>
+                <li><b>Start of Year:</b> Draw 4 cards (+1 per Longhouse or Menhir). Market displays Development cards (or Achievement cards in Year 10).</li>
                 <li><b>Actions:</b> Take turns playing 1 card each (cards marked <b>⚡ Quick</b> let you play another card right away). You may also use Stone actions before playing or passing.</li>
                 <li><b>Discard All and Pick:</b> When done (or out of cards), discard your hand and pick 1 card from the market onto the top of your draw pile. First to pass claims the First Player crown for next Year.</li>
                 <li><b>Harvest:</b> Every occupied territory with <b>no Creature</b> produces its resources. Closed territories also score Fame equal to their tile count!</li>
@@ -157,7 +157,7 @@ export function GuideModal({ onClose }: GuideModalProps) {
                   <ul>
                     <li><b>Starting (6 + 1 Clan):</b> Balanced base actions.</li>
                     <li><b>Development:</b> Drafted on Discard All and Pick in Years 1–6.</li>
-                    <li><b>Achievement (Gold):</b> Drafted in Year 7. Dynamic empire-scoring bonuses!</li>
+                    <li><b>Achievement (Gold):</b> Drafted in Year 10. Dynamic empire-scoring bonuses!</li>
                     <li><b>Unrest:</b> Winter penalty, <b>-5 Fame</b> at game end, cannot be culled.</li>
                   </ul>
                 </div>

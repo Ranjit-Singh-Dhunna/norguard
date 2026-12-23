@@ -1,11 +1,11 @@
 import { useEffect } from 'react';
 import type { CreatureMoveEvent, YearSummary } from '@norguard/shared';
 import { CLANS, CREATURES } from '@norguard/engine';
-import { FameIcon, FoodIcon, SkullIcon, StoneIcon, SwordsIcon, WoodIcon } from './Icons';
+import { FameIcon, FoodIcon, SkullIcon, StoneIcon, WoodIcon } from './Icons';
 
 export interface CreatureReplayState {
   events: CreatureMoveEvent[];
-  activeIndex: number; // -1 = Harvest/Winter (all beasts still at origin), k = beast k animating now
+  activeIndex: number;
 }
 
 interface YearSummaryModalProps {
@@ -17,16 +17,31 @@ interface YearSummaryModalProps {
 
 type StepKind = 'harvest' | 'winter' | 'creatures';
 
-function formatAbilityWithIcons(note: string) {
-  const parts = note.split(/\b(Food|Wood|Stone|Lore|Fame)\b/gi);
+function formatAbility(note: string) {
+  const clean = note.replace(/Ability:\s*/i, '').trim();
+  const parts = clean.split(/\b(Food|Wood|Stone|Lore|Fame)\b/gi);
   return parts.map((part, i) => {
     const low = part.toLowerCase();
-    if (low === 'food') return <FoodIcon key={i} size={11} />;
-    if (low === 'wood') return <WoodIcon key={i} size={11} />;
-    if (low === 'stone' || low === 'lore') return <StoneIcon key={i} size={11} />;
-    if (low === 'fame') return <FameIcon key={i} size={11} />;
+    if (low === 'food') return <FoodIcon key={i} size={12} />;
+    if (low === 'wood') return <WoodIcon key={i} size={12} />;
+    if (low === 'stone' || low === 'lore') return <StoneIcon key={i} size={12} />;
+    if (low === 'fame') return <FameIcon key={i} size={12} />;
     return <span key={i}>{part}</span>;
   });
+}
+
+function formatCreatureMessage(raw: string, ev?: CreatureMoveEvent): string {
+  if (!raw && ev) {
+    return `${CREATURES[ev.kind].name} moved toward nearby warriors.`;
+  }
+  // Convert cryptic "Wolf → Amber Meadow (Grove) +2" into plain English!
+  const arrowMatch = raw.match(/^([^→]+?)→\s*([^+(]+?)(?:\s*\([^)]*\))?(?:\s*\+\d+)?$/);
+  if (arrowMatch) {
+    const beast = arrowMatch[1]!.trim();
+    const dest = arrowMatch[2]!.trim();
+    return `${beast} moved to ${dest}`;
+  }
+  return raw;
 }
 
 export function YearSummaryModal({
@@ -67,23 +82,18 @@ export function YearSummaryModal({
     <div className="corner-summary-card ys-card">
       <div className="ys-head">
         <div className="ys-head-left">
-          <div className="ys-eyebrow">YEAR {summary.year}</div>
+          <div className="ys-eyebrow">End of Year {summary.year}</div>
           <h3 className={`ys-phase phase-${cur.kind}`}>
             {cur.kind === 'harvest'
               ? 'Harvest'
               : cur.kind === 'winter'
-                ? 'Winter'
+                ? 'Winter Upkeep'
                 : 'Wild Beasts'}
           </h3>
         </div>
-        <div className="ys-head-right">
-          <span className="ys-step-pill">
-            {safeStepIdx + 1}/{steps.length}
-          </span>
-          <button className="primary ys-next-btn" onClick={onContinue}>
-            {isDone ? 'Next Year' : 'Skip'}
-          </button>
-        </div>
+        <button className="primary ys-next-btn" onClick={onContinue}>
+          {isDone ? 'Next Year' : 'Skip'}
+        </button>
       </div>
 
       <div className="ys-list">
@@ -95,79 +105,66 @@ export function YearSummaryModal({
           const winterReached =
             cur.kind === 'creatures' ||
             (cur.kind === 'winter' && (cur.playerIdx ?? 0) >= pIdx);
-          const isActiveHarvest = cur.kind === 'harvest' && cur.playerIdx === pIdx;
-          const isActiveWinter = cur.kind === 'winter' && cur.playerIdx === pIdx;
           const hasAnyGain =
             row.harvestFood > 0 || row.harvestWood > 0 || row.harvestLore > 0 || row.harvestFame > 0;
+          const isFreeUpkeep = !row.tookUnrest && row.paidFood === 0 && row.paidWood === 0;
+          const clanColor = CLANS[row.clanId].color;
 
           return (
-            <div
-              key={row.playerId}
-              className={`ys-row ${isActiveHarvest ? 'active-harvest' : ''} ${isActiveWinter ? (row.tookUnrest ? 'active-unrest' : 'active-winter') : ''}`}
-              style={{ '--row-clan': CLANS[row.clanId].color } as React.CSSProperties}
-            >
+            <div key={row.playerId} className="ys-section">
               <div className="ys-player-line">
-                <span className="ys-clan-pip" />
+                <span className="ys-clan-pip" style={{ background: clanColor }} />
                 <strong className="ys-player-name">{row.name}</strong>
                 {row.clanAbilityNote && harvestReached && (
-                  <span className="ys-ability-badge">
-                    {formatAbilityWithIcons(row.clanAbilityNote)}
-                  </span>
+                  <span className="ys-ability-note">{formatAbility(row.clanAbilityNote)}</span>
                 )}
               </div>
 
               {harvestReached && (
-                <div className="ys-metric-row">
-                  <span className="ys-row-tag harvest">Gain</span>
-                  <div className="ys-chips">
+                <div className="ys-line">
+                  <span className="ys-label">Harvest</span>
+                  <div className="ys-values">
                     {row.harvestFood > 0 && (
-                      <span className="ys-chip food">
-                        <FoodIcon size={13} /> +{row.harvestFood}
-                      </span>
+                      <span className="ys-val"><FoodIcon size={14} /> +{row.harvestFood}</span>
                     )}
                     {row.harvestWood > 0 && (
-                      <span className="ys-chip wood">
-                        <WoodIcon size={13} /> +{row.harvestWood}
-                      </span>
+                      <span className="ys-val"><WoodIcon size={14} /> +{row.harvestWood}</span>
                     )}
                     {row.harvestLore > 0 && (
-                      <span className="ys-chip stone">
-                        <StoneIcon size={13} /> +{row.harvestLore}
-                      </span>
+                      <span className="ys-val"><StoneIcon size={14} /> +{row.harvestLore}</span>
                     )}
                     {row.harvestFame > 0 && (
-                      <span className="ys-chip fame">
-                        <FameIcon size={12} /> +{row.harvestFame}
-                      </span>
+                      <span className="ys-val"><FameIcon size={13} /> +{row.harvestFame}</span>
                     )}
-                    {!hasAnyGain && <span className="ys-chip muted">None</span>}
+                    {!hasAnyGain && <span className="ys-muted">Nothing gained</span>}
                   </div>
                 </div>
               )}
 
               {winterReached && (
-                <div className="ys-metric-row">
-                  <span className={`ys-row-tag ${row.tookUnrest ? 'danger' : 'winter'}`}>
-                    Upkeep
-                  </span>
-                  <div className="ys-chips">
-                    <span className="ys-chip troops">
-                      <SwordsIcon size={12} color="#334155" /> {row.unitsAtWinter}
-                    </span>
-                    <span className="ys-chip food-out">
-                      <FoodIcon size={13} /> −{row.paidFood}
-                    </span>
-                    {row.paidWood > 0 && (
-                      <span className="ys-chip wood-out">
-                        <WoodIcon size={13} /> −{row.paidWood}
-                      </span>
-                    )}
+                <div className="ys-line">
+                  <span className="ys-label">Winter</span>
+                  <div className="ys-values">
                     {row.tookUnrest ? (
-                      <span className="ys-chip danger">
-                        <SkullIcon size={12} color="#fff1f2" /> Unrest −5 <FameIcon size={11} />
+                      <span className="ys-val-danger">
+                        <SkullIcon size={13} color="#a61e29" /> Couldn&apos;t feed {row.unitsAtWinter} warriors · Unrest (−5 <FameIcon size={12} />)
+                      </span>
+                    ) : isFreeUpkeep ? (
+                      <span className="ys-text-ok">
+                        {row.unitsAtWinter} {row.unitsAtWinter === 1 ? 'warrior' : 'warriors'} · No upkeep
                       </span>
                     ) : (
-                      <span className="ys-chip ok">Safe</span>
+                      <span className="ys-text-plain">
+                        Paid{' '}
+                        {row.paidFood > 0 && (
+                          <span className="ys-inline"><FoodIcon size={13} /> {row.paidFood}</span>
+                        )}
+                        {row.paidFood > 0 && row.paidWood > 0 && ' & '}
+                        {row.paidWood > 0 && (
+                          <span className="ys-inline"><WoodIcon size={13} /> {row.paidWood}</span>
+                        )}{' '}
+                        for {row.unitsAtWinter} {row.unitsAtWinter === 1 ? 'warrior' : 'warriors'}
+                      </span>
                     )}
                   </div>
                 </div>
@@ -177,21 +174,23 @@ export function YearSummaryModal({
         })}
 
         {cur.kind === 'creatures' && summary.creaturesMoved.length > 0 && (
-          <div className="ys-row active-unrest ys-creature-row">
+          <div className="ys-section ys-beast-section">
             <div className="ys-player-line">
-              <SkullIcon size={14} color="#be123c" />
-              <strong className="ys-player-name">
+              <SkullIcon size={14} color="#a61e29" />
+              <strong className="ys-player-name" style={{ color: '#7f1d28' }}>
                 {moveEvents[cur.creatureIdx ?? 0]
                   ? CREATURES[moveEvents[cur.creatureIdx ?? 0]!.kind].name
                   : 'Wild Beasts'}
               </strong>
-              <span className="ys-step-mini">
-                {(cur.creatureIdx ?? 0) + 1}/{Math.max(1, moveEvents.length || summary.creaturesMoved.length)}
+              <span className="ys-beast-count">
+                {(cur.creatureIdx ?? 0) + 1} of {Math.max(1, moveEvents.length || summary.creaturesMoved.length)}
               </span>
             </div>
-            <div className="ys-creature-text">
-              {summary.creaturesMoved[cur.creatureIdx ?? 0] ??
-                summary.creaturesMoved.map((m, i) => <div key={i}>{m}</div>)}
+            <div className="ys-beast-msg">
+              {formatCreatureMessage(
+                summary.creaturesMoved[cur.creatureIdx ?? 0] ?? '',
+                moveEvents[cur.creatureIdx ?? 0],
+              )}
             </div>
           </div>
         )}

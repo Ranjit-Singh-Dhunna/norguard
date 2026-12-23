@@ -451,39 +451,37 @@ export function App() {
 
             {!onlineLobby ? (
               <>
-                <label className="nordic-label">
-                  Type Name
-                  <input
-                    placeholder="Type Name"
-                    value={onlineName}
-                    onChange={(e) => setOnlineName(e.target.value)}
-                  />
-                </label>
+                <input
+                  aria-label="Name"
+                  placeholder="Name"
+                  value={onlineName}
+                  onChange={(e) => setOnlineName(e.target.value)}
+                />
+                <input
+                  aria-label="Room Code (optional)"
+                  placeholder="Room Code (optional)"
+                  value={joinCode}
+                  onChange={(e) => setJoinCode(e.target.value)}
+                />
                 <div className="lobby-actions">
                   <button
                     className="primary start-cta"
-                    onClick={() => connectAndSend({ type: 'CREATE_ROOM', name: onlineName })}
+                    style={{ width: '100%' }}
+                    onClick={() => {
+                      const code = joinCode.trim().toUpperCase();
+                      if (code) {
+                        connectAndSend({
+                          type: 'JOIN_ROOM',
+                          code,
+                          name: onlineName,
+                          token: sessionStorage.getItem(`norguard_token_${code}`) ?? undefined,
+                        });
+                      } else {
+                        connectAndSend({ type: 'CREATE_ROOM', name: onlineName });
+                      }
+                    }}
                   >
-                    Create Room
-                  </button>
-                </div>
-                <div className="lobby-join-row">
-                  <input
-                    placeholder="Room code"
-                    value={joinCode}
-                    onChange={(e) => setJoinCode(e.target.value)}
-                  />
-                  <button
-                    onClick={() =>
-                      connectAndSend({
-                        type: 'JOIN_ROOM',
-                        code: joinCode,
-                        name: onlineName,
-                        token: sessionStorage.getItem(`norguard_token_${joinCode.trim().toUpperCase()}`) ?? undefined,
-                      })
-                    }
-                  >
-                    Join Room
+                    Join
                   </button>
                 </div>
               </>
@@ -698,7 +696,7 @@ export function App() {
               <span className="res-chip res-wood" title="Wood"><WoodIcon size={17} /> <b>{viewerPlayer.resources.wood}</b></span>
               <span className="res-chip res-stone" title="Stone"><StoneIcon size={17} /> <b>{viewerPlayer.resources.lore}</b></span>
               <span className="res-chip res-fame" title="Fame"><FameIcon size={16} /> <b>{viewerPlayer.fame}</b></span>
-              <span className="res-chip res-troops" title="Troops on map"><SwordsIcon size={16} color="#fca5a5" /> <b>{viewerPlayer.unitsOnMap}</b></span>
+              <span className="res-chip res-troops" title="Troops on map"><SwordsIcon size={17} color="#b8323c" /> <b>{viewerPlayer.unitsOnMap}</b></span>
             </div>
 
             <div className="meta-stone-actions">
@@ -972,16 +970,16 @@ export function App() {
           )}
         </aside>
 
-        {/* Right floating HUD: Year #/7 · Log · Fullscreen · Exit + Log */}
+        {/* Right floating HUD: Year #/10 · Log · Fullscreen · Exit + Log */}
         <aside className="hud-col right">
           <div className="hud-right-top-row">
-            <span className="hud-year-chip">Year {view.year}/7 · {PHASE_LABELS[view.phase]}</span>
+            <span className="hud-year-chip">Year {view.year}/10</span>
             <button
               className={`hud-log-toggle ${showLog ? 'active' : ''}`}
               onClick={() => setShowLog((v) => !v)}
               title="Toggle Log"
             >
-              {showLog ? 'Hide Log' : `Log (${view.log.length})`}
+              Log
             </button>
             <button className="hud-icon-btn guide-i-btn" onClick={() => setShowGuide(true)} title="Game Guide & Rules">
               i
@@ -1015,7 +1013,7 @@ export function App() {
               <div className="log-list">
                 {[...view.log].reverse().map((l) => (
                   <div key={l.id} className="log-item">
-                    <span style={{ color: 'var(--gold)' }}>[Y{l.year}]</span> {l.text}
+                    {l.text}
                   </div>
                 ))}
               </div>
@@ -1081,7 +1079,7 @@ export function App() {
             title="Click to reopen card draft"
           >
             <span className="meta-eyebrow" style={{ margin: 0 }}>
-              {view.year >= 7 ? 'ACHIEVEMENT DRAFT' : 'DEVELOPMENT DRAFT'}
+              {prompt.isAchievementYear ? 'ACHIEVEMENT DRAFT' : 'DEVELOPMENT DRAFT'}
             </span>
             <b>Click to pick a card ({view.marketCards.length}) ▲</b>
           </button>
@@ -1090,7 +1088,7 @@ export function App() {
             <div className="market-draft-panel">
               <div className="market-draft-head">
                 <div className="meta-eyebrow">
-                  {view.year >= 7 ? 'YEAR 7 · ACHIEVEMENT DRAFT' : 'DEVELOPMENT MARKET'}
+                  {prompt.isAchievementYear ? 'YEAR 10 · ACHIEVEMENT DRAFT' : 'DEVELOPMENT MARKET'}
                 </div>
                 <h2>Choose 1 Card for the Top of Your Deck</h2>
                 <p>Drafted cards are placed directly on top of your draw pile for next Year.</p>
@@ -1129,7 +1127,7 @@ export function App() {
         <div className="market-draft-backdrop">
           <div className="game-over-modal">
             <div className="meta-eyebrow">
-              {view.winReason === 'domination' ? 'DOMINATION VICTORY' : 'END OF YEAR 7'}
+              {view.winReason === 'domination' ? 'DOMINATION VICTORY' : 'END OF YEAR 10'}
             </div>
             <h2>Final Standings</h2>
             <div className="game-over-list">

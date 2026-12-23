@@ -91,7 +91,7 @@ export function createSkyDome(): {
     `,
   });
 
-  const mesh = new THREE.Mesh(new THREE.SphereGeometry(118, 40, 24), mat);
+  const mesh = new THREE.Mesh(new THREE.SphereGeometry(210, 40, 24), mat);
   mesh.renderOrder = -10;
   return { mesh, uniforms };
 }
@@ -123,6 +123,7 @@ export function createNordicWater(): {
   maskCtx.fillRect(0, 0, MASK_RES, MASK_RES);
 
   const maskTex = new THREE.CanvasTexture(maskCanvas);
+  maskTex.flipY = false; // CRITICAL: match canvas top-down Y directly to world Z so foam never mirrors into open sea!
   maskTex.minFilter = THREE.LinearFilter;
   maskTex.magFilter = THREE.LinearFilter;
   maskTex.wrapS = maskTex.wrapT = THREE.ClampToEdgeWrapping;
@@ -255,39 +256,39 @@ export function createNordicWater(): {
         vec3 V = normalize(cameraPosition - vWorldPos);
         vec3 L = normalize(uSunDir);
 
-        // Rich deep fjord blue -> luminous turquoise aquamarine shallows around islands!
-        float shallowMask = smoothstep(0.04, 0.62, prox);
-        vec3 waterCol = mix(uDeepColor, uShallowColor, shallowMask);
+        // Rich deep fjord blue -> soft calm turquoise shallows around islands (never blinding!)
+        float shallowMask = smoothstep(0.08, 0.72, prox);
+        vec3 waterCol = mix(uDeepColor, uShallowColor, shallowMask * 0.72);
 
-        // Stylized bright caustics shimmer in the shallow coastal shelf
-        float caustic = smoothstep(0.56, 0.78, sin(p.x * 2.8 + uTime * 1.1 + n1 * 4.0) * cos(p.y * 2.6 - uTime * 0.9 + n2 * 3.5) * 0.5 + 0.5);
-        waterCol = mix(waterCol, uShallowColor * 1.25, caustic * shallowMask * 0.42);
+        // Delicate caustics shimmer in the shallow coastal shelf
+        float caustic = smoothstep(0.58, 0.82, sin(p.x * 2.8 + uTime * 1.1 + n1 * 4.0) * cos(p.y * 2.6 - uTime * 0.9 + n2 * 3.5) * 0.5 + 0.5);
+        waterCol = mix(waterCol, uShallowColor * 1.08, caustic * shallowMask * 0.18);
 
-        // Subtle wave crest brightening (gives readable painterly swell texture)
+        // Subtle wave crest brightening
         float crest = smoothstep(0.02, 0.095, vWaveHeight + (ripples - 0.5) * 0.04);
-        waterCol = mix(waterCol, waterCol * 1.18 + vec3(0.04, 0.08, 0.1), crest * 0.5);
+        waterCol = mix(waterCol, waterCol * 1.12 + vec3(0.02, 0.04, 0.06), crest * 0.42);
 
         // Restored rich open-ocean wavelets (classic Bad North / Wind Waker charm!)
         float glintNoise = noise(p * 0.9 + vec2(uTime * 0.3, uTime * 0.12));
         float wavelet = smoothstep(0.76, 0.84, glintNoise * (0.65 + crest * 0.7));
-        waterCol = mix(waterCol, uFoamColor, wavelet * 0.18 * (1.0 - prox * 0.5));
+        waterCol = mix(waterCol, uFoamColor, wavelet * 0.14 * (1.0 - prox * 0.5));
 
         // Fresnel sky reflection on glancing angles
-        float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.2);
-        waterCol = mix(waterCol, uSkyHorizonColor * 0.96, fresnel * 0.48);
+        float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.4);
+        waterCol = mix(waterCol, uSkyHorizonColor * 0.88, fresnel * 0.38);
 
-        // Crisp stylized sun specular sparkles dancing on the waves!
+        // Soft sunlit sparkles on waves
         vec3 H = normalize(L + V);
         float spec = pow(max(dot(N, H), 0.0), 96.0);
-        float specSparkle = smoothstep(0.28, 0.65, spec) * (0.7 + 0.3 * n2);
-        waterCol += uGlintColor * specSparkle * 0.95;
+        float specSparkle = smoothstep(0.32, 0.68, spec) * (0.7 + 0.3 * n2);
+        waterCol += uGlintColor * specSparkle * 0.45;
 
-        // Animated lapping shoreline foam rings around EVERY placed island tile!
+        // Delicate calm sea-mist shoreline foam rings (never white glare!)
         float foamEdge = prox + (n1 - 0.5) * 0.09 + (n2 - 0.5) * 0.04;
-        float mainFoam = smoothstep(0.72, 0.82, foamEdge);
-        float pulseWave = sin(foamEdge * 32.0 - uTime * 2.6 + n1 * 2.5);
-        float secondaryRing = smoothstep(0.68, 0.92, pulseWave) * smoothstep(0.18, 0.65, prox) * (1.0 - smoothstep(0.72, 0.86, prox));
-        float totalFoam = clamp(mainFoam * 0.92 + secondaryRing * 0.68, 0.0, 1.0);
+        float mainFoam = smoothstep(0.76, 0.88, foamEdge);
+        float pulseWave = sin(foamEdge * 28.0 - uTime * 2.2 + n1 * 2.5);
+        float secondaryRing = smoothstep(0.78, 0.95, pulseWave) * smoothstep(0.24, 0.65, prox) * (1.0 - smoothstep(0.72, 0.86, prox));
+        float totalFoam = clamp(mainFoam * 0.24 + secondaryRing * 0.12, 0.0, 0.28);
         waterCol = mix(waterCol, uFoamColor, totalFoam);
 
         // Distance atmospheric fog seamlessly fading ocean into horizon
@@ -295,12 +296,15 @@ export function createNordicWater(): {
         float fogFactor = smoothstep(uFogNear, uFogFar, dist);
         waterCol = mix(waterCol, uFogColor, fogFactor);
 
+        // Prevent water & foam from ever crossing into blinding bloom HDR values!
+        waterCol = min(waterCol, vec3(0.86));
+
         gl_FragColor = vec4(waterCol, 1.0);
       }
     `,
   });
 
-  const geo = new THREE.PlaneGeometry(230, 230, 110, 110);
+  const geo = new THREE.PlaneGeometry(380, 380, 128, 128);
   geo.rotateX(-Math.PI / 2);
   const mesh = new THREE.Mesh(geo, mat);
   mesh.position.set(10, 0, 10);

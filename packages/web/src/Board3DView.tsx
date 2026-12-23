@@ -585,8 +585,8 @@ function loadGlbPrototype(modelId: string): Promise<THREE.Group> {
       sharedLoader.load(
         assetUrl(`/models/${modelId}.glb`),
         (gltf) => {
-          // Keep Runestone in its exact original look per user request!
-          if (modelId !== 'runestone') {
+          // Keep Runestone, Menhir, and Altar of Kings in their exact original look per user request!
+          if (modelId !== 'runestone' && modelId !== 'menhir' && modelId !== 'altar_of_kings') {
             enhanceGlbPrototype(modelId, gltf.scene);
           }
           resolve(gltf.scene);
@@ -1019,7 +1019,7 @@ export function Board3DView({
     const fog = new THREE.Fog(initialMood.fogColor, initialMood.fogNear, initialMood.fogFar);
     scene.fog = fog;
 
-    const camera = new THREE.PerspectiveCamera(36, Math.max(host.clientWidth, 1) / Math.max(host.clientHeight, 1), 0.1, 180);
+    const camera = new THREE.PerspectiveCamera(38, Math.max(host.clientWidth, 1) / Math.max(host.clientHeight, 1), 0.1, 320);
     camera.position.set(0, 6.2, 7.6);
     cameraRef.current = camera;
 
@@ -1066,9 +1066,9 @@ export function Board3DView({
     controls.screenSpacePanning = false; // pan smoothly along the horizontal map plane!
     controls.zoomToCursor = true; // zoom directly onto ANY tile under your cursor!
     controls.panSpeed = 1.1;
-    controls.maxPolarAngle = Math.PI / 2 - 0.12; // allows gorgeous low scenic fjord views without dipping under water!
+    controls.maxPolarAngle = Math.PI / 2 - 0.1; // scenic low horizon angle peeking past mountain peaks!
     controls.minDistance = 2.4;
-    controls.maxDistance = 30.0; // scenic panoramic zoom-out showcasing mountains, ships & birds!
+    controls.maxDistance = 48.0; // expansive scenic zoom-out seeing beyond mountain peaks!
     controlsRef.current = controls;
 
     // 1. Custom GLSL Nordic Sky Dome with Sun Disc, Horizon Glow & Winter Northern Lights!
@@ -1398,8 +1398,8 @@ export function Board3DView({
         }
       }
 
-      // Allow scenic panoramic zoom-out & panning (a little past the mountains is OK, never far into empty void!)
-      const maxPanR = Math.min(24, Math.max(11, boardSpanRef.current * 0.9 + 7));
+      // Expansive scenic pan & zoom letting players admire vistas beyond mountain peaks!
+      const maxPanR = Math.min(34, Math.max(16, boardSpanRef.current * 1.05 + 12));
       const tx = controls.target.x - bc.x;
       const tz = controls.target.z - bc.z;
       const tDist = Math.hypot(tx, tz);
@@ -1412,7 +1412,7 @@ export function Board3DView({
         camera.position.x += dx;
         camera.position.z += dz;
       }
-      const maxCamR = 40;
+      const maxCamR = 64;
       const cx = camera.position.x - bc.x;
       const cz = camera.position.z - bc.z;
       const cDist = Math.hypot(cx, cz);
@@ -1518,9 +1518,9 @@ export function Board3DView({
     };
   }, []);
 
-  // Keep mood & water center synced dynamically with game phase & board bounds
+  // Keep mood synced dynamically with game phase (Fjord -> Harvest Sunset -> Winter Aurora -> Creature Dusk)
   useEffect(() => {
-    targetMoodRef.current = getMoodForPhase(state.phase, state.year, Boolean(state.activeBattle));
+    targetMoodRef.current = getMoodForPhase(state.phase, state.year, Boolean(state.activeBattle), 'fjord');
   }, [state.phase, state.year, state.activeBattle]);
 
   useEffect(() => {
@@ -2252,8 +2252,8 @@ export function Board3DView({
         group.add(clone);
         pickablesRef.current.push(clone);
 
-        // Soft grounded contact shadow beneath every building (keep Runestone completely original!)
-        if (b.defId !== 'runestone') {
+        // Soft grounded contact shadow beneath buildings (keep Runestone, Menhir & Altar completely original!)
+        if (b.defId !== 'runestone' && b.defId !== 'menhir' && b.defId !== 'altar_of_kings') {
           const bShadow = createContactShadow(b.size === 'large' ? 0.4 : 0.31);
           bShadow.position.set(pos.x, topY, pos.z);
           group.add(bShadow);
@@ -2273,19 +2273,6 @@ export function Board3DView({
             mode: 'bannerWave',
             baseY: flag.position.y,
             phase: seeded(pos.x * 3 + pos.z * 7),
-          });
-        }
-
-        // Levitating glowing runic halo rings around large mystical monuments (Runestone kept clean & original!)
-        if (b.defId === 'menhir' || b.defId === 'altar_of_kings') {
-          const haloColor = b.defId === 'altar_of_kings' ? 0xfbbf24 : 0x38bdf8;
-          const halo = attachRunicAuraRing(group, haloColor, b.size === 'large' ? 0.38 : 0.28, topY + 0.28);
-          halo.position.set(pos.x, topY + 0.28, pos.z);
-          animatedRefs.current.push({
-            obj: halo,
-            mode: 'spinHalo',
-            baseY: topY + 0.28,
-            phase: seeded(pos.x * 9 + pos.z * 5),
           });
         }
 
@@ -2593,7 +2580,7 @@ export function Board3DView({
           const countShield = makeCountShieldSprite(count, clan?.color ?? '#facc15');
           const shieldScale = count >= 4 ? 0.4 : 0.36;
           countShield.scale.set(shieldScale, shieldScale, 1);
-          countShield.position.set(0, 0.64 * scaleFactor + 0.18, 0);
+          countShield.position.set(0, 0.78 * scaleFactor + 0.18, 0);
           squadGroup.add(countShield);
 
           // Subtle alive idle breathing on the warrior squad!
