@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { assetUrl } from './assetUrl';
 
 interface ModelEntry {
   id: string;
@@ -18,7 +19,7 @@ export default function ModelViewer3D({ onClose }: { onClose: () => void }) {
   const [status, setStatus] = useState<string>('Loading model…');
 
   useEffect(() => {
-    fetch('/models/manifest.json')
+    fetch(assetUrl('/models/manifest.json'))
       .then((r) => r.json())
       .then((data: ModelEntry[]) => setModels(data))
       .catch(() => setStatus('Failed to load manifest.json'));
@@ -80,7 +81,7 @@ export default function ModelViewer3D({ onClose }: { onClose: () => void }) {
     setStatus(`Loading ${selectedId}.glb…`);
     const loader = new GLTFLoader();
     loader.load(
-      `/models/${selectedId}.glb`,
+      assetUrl(`/models/${selectedId}.glb`),
       (gltf) => {
         if (disposed) return;
         const activeModel = gltf.scene;

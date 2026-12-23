@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { assetUrl } from './assetUrl';
 
 /**
  * Single shared offscreen Three.js WebGL context that loads our real `.glb` 3D models
@@ -54,7 +55,7 @@ function renderGlbToDataUrl(modelId: string, tintHex?: string): Promise<string |
       new Promise<string | null>((resolve) => {
         const loader = new GLTFLoader();
         loader.load(
-          `/models/${modelId}.glb`,
+          assetUrl(`/models/${modelId}.glb`),
           (gltf) => {
             try {
               const ctx = ensureRenderer();

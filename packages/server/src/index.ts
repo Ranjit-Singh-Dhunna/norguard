@@ -34,6 +34,7 @@ type ClientMessage =
   | { type: 'ENGAGE'; territoryId: string | null }
   | { type: 'COMMAND'; command: Omit<GameCommand, 'playerId'> };
 
+const HOST = process.env.HOST ?? '0.0.0.0';
 const PORT = Number(process.env.PORT ?? 4000);
 const rooms = new Map<string, Room>();
 const socketMeta = new Map<WebSocket, { roomCode: string; playerId: string }>();
@@ -92,9 +93,18 @@ function broadcastRoom(room: Room) {
 }
 
 const server = createServer((req, res) => {
-  if (req.url === '/health') {
+  res.setHeader('access-control-allow-origin', '*');
+  res.setHeader('access-control-allow-methods', 'GET, OPTIONS');
+  res.setHeader('access-control-allow-headers', 'content-type');
+  if (req.method === 'OPTIONS') {
+    res.writeHead(204);
+    res.end();
+    return;
+  }
+  const path = (req.url ?? '/').split('?')[0];
+  if (path === '/' || path === '/health') {
     res.writeHead(200, { 'content-type': 'application/json' });
-    res.end(JSON.stringify({ ok: true, rooms: rooms.size }));
+    res.end(JSON.stringify({ ok: true, service: 'norguard-server', rooms: rooms.size }));
     return;
   }
   res.writeHead(404);
@@ -301,6 +311,17 @@ wss.on('connection', (ws) => {
   });
 });
 
-server.listen(PORT, () => {
-  console.log(`Norguard live multiplayer server listening on ws://localhost:${PORT}`);
+server.listen(PORT, HOST, () => {
+  console.log(`Norguard live multiplayer server listening on ws://${HOST}:${PORT}`);
 });
+
+function shutdown() {
+  wss.clients.forEach((client) => client.close(1001, 'Server shutting down'));
+  wss.close(() => {
+    server.close(() => process.exit(0));
+  });
+  setTimeout(() => process.exit(0), 3000).unref();
+}
+
+process.on('SIGTERM', shutdown);
+process.on('SIGINT', shutdown);

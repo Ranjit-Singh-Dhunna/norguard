@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: norguard-server
+    runtime: node
+    plan: free
+    buildCommand: npm ci && npm run build --workspace=@norguard/shared && npm run build --workspace=@norguard/engine && npm run build --workspace=@norguard/server
+    startCommand: node packages/server/dist/index.js
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: 20

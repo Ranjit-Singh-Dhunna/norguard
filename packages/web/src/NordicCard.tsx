@@ -1,4 +1,5 @@
 import type { CardAction, CardDef } from '@norguard/shared';
+import { assetUrl } from './assetUrl';
 import { FameIcon, FoodIcon, StoneIcon, WoodIcon } from './Icons';
 
 interface NordicCardProps {
@@ -232,7 +233,7 @@ export function NordicCard({
         </div>
 
         <div className="nc-hd-art">
-          <img src={getCardImage(card)} alt={card.name} draggable={false} />
+          <img src={assetUrl(getCardImage(card))} alt={card.name} draggable={false} />
           <div className="nc-hd-vignette" />
         </div>
 

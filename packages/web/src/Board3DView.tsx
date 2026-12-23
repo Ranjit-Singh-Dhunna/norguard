@@ -11,6 +11,7 @@ import {
   getTileBounds,
   regionKey,
 } from '@norguard/engine';
+import { assetUrl } from './assetUrl';
 import type { HoverInfo } from './BoardView';
 import { getModelSprite, useModelSprites } from './modelSprites';
 
@@ -582,7 +583,7 @@ function loadGlbPrototype(modelId: string): Promise<THREE.Group> {
   if (!p) {
     p = new Promise<THREE.Group>((resolve, reject) => {
       sharedLoader.load(
-        `/models/${modelId}.glb`,
+        assetUrl(`/models/${modelId}.glb`),
         (gltf) => resolve(gltf.scene),
         undefined,
         (err) => reject(err),

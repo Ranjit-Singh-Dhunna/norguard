@@ -67,6 +67,35 @@ const PHASE_LABELS: Record<string, string> = {
 
 const ROTATIONS: Rotation[] = [0, 90, 180, 270];
 
+function normalizeWsUrl(raw: string): string {
+  const trimmed = raw.trim().replace(/\/+$/, '');
+  if (!trimmed) return '';
+  if (trimmed.startsWith('https://')) return `wss://${trimmed.slice('https://'.length)}`;
+  if (trimmed.startsWith('http://')) return `ws://${trimmed.slice('http://'.length)}`;
+  if (trimmed.startsWith('wss://') || trimmed.startsWith('ws://')) return trimmed;
+  return `wss://${trimmed}`;
+}
+
+function getInitialServerUrl(): string {
+  if (typeof window !== 'undefined') {
+    const queryServer = new URLSearchParams(window.location.search).get('server');
+    if (queryServer) return normalizeWsUrl(queryServer);
+  }
+  const envUrl = import.meta.env.VITE_WS_URL;
+  if (typeof envUrl === 'string' && envUrl.trim()) {
+    return normalizeWsUrl(envUrl);
+  }
+  if (typeof window !== 'undefined') {
+    const saved = window.localStorage.getItem('norguard_server_url');
+    if (saved && saved.trim()) return normalizeWsUrl(saved);
+    const host = window.location.hostname;
+    if (host === 'localhost' || host === '127.0.0.1') {
+      return 'ws://localhost:4000';
+    }
+  }
+  return '';
+}
+
 type ClientCommand = GameCommand extends infer C
   ? C extends GameCommand
     ? Omit<C, 'playerId'> & { playerId?: string }
@@ -83,7 +112,9 @@ export function App() {
 
   // Online WebSocket room state
   const wsRef = useRef<WebSocket | null>(null);
-  const [serverUrl, setServerUrl] = useState('ws://localhost:4000');
+  const wsUrlRef = useRef<string>('');
+  const [serverUrl, setServerUrl] = useState<string>(getInitialServerUrl);
+  const [connStatus, setConnStatus] = useState<'idle' | 'connecting' | 'connected'>('idle');
   const [onlineName, setOnlineName] = useState('Viking');
   const [joinCode, setJoinCode] = useState('');
   const [onlineLobby, setOnlineLobby] = useState<OnlineLobby | null>(null);
@@ -206,13 +237,50 @@ export function App() {
   };
 
   const connectAndSend = (payload: unknown) => {
-    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+    const targetUrl = normalizeWsUrl(serverUrl);
+    if (!targetUrl) {
+      showError('Enter your multiplayer server URL (e.g. wss://your-server.onrender.com).');
+      return;
+    }
+    if (targetUrl !== serverUrl) setServerUrl(targetUrl);
+    try {
+      window.localStorage.setItem('norguard_server_url', targetUrl);
+    } catch {
+      // Ignore storage errors in private browsing.
+    }
+
+    if (
+      wsRef.current &&
+      wsRef.current.readyState === WebSocket.OPEN &&
+      wsUrlRef.current === targetUrl
+    ) {
       wsRef.current.send(JSON.stringify(payload));
       return;
     }
-    const ws = new WebSocket(serverUrl);
+    if (wsRef.current) {
+      try {
+        wsRef.current.close();
+      } catch {
+        // Ignore close errors.
+      }
+      wsRef.current = null;
+    }
+
+    setConnStatus('connecting');
+    wsUrlRef.current = targetUrl;
+    let ws: WebSocket;
+    try {
+      ws = new WebSocket(targetUrl);
+    } catch {
+      setConnStatus('idle');
+      showError('Invalid server URL. Use wss://... or ws://localhost:4000.');
+      return;
+    }
     wsRef.current = ws;
-    ws.onopen = () => ws.send(JSON.stringify(payload));
+    ws.onopen = () => {
+      setConnStatus('connected');
+      ws.send(JSON.stringify(payload));
+    };
     ws.onmessage = (ev) => {
       const msg = JSON.parse(String(ev.data));
       if (msg.type === 'JOINED') {
@@ -231,7 +299,16 @@ export function App() {
         showError(msg.message);
       }
     };
-    ws.onerror = () => showError('Could not connect to multiplayer server.');
+    ws.onclose = () => {
+      if (wsRef.current === ws) {
+        wsRef.current = null;
+        setConnStatus('idle');
+      }
+    };
+    ws.onerror = () => {
+      setConnStatus('idle');
+      showError('Could not connect to multiplayer server. If on Render free tier, wait ~30s and retry.');
+    };
   };
 
   const startLocalGameWithAssignments = (assignments: Array<{ name: string; clanId: ClanId }>) => {
@@ -460,10 +537,21 @@ export function App() {
               <label className="nordic-label">
                 Server Address
                 <input
+                  placeholder="wss://norguard-server.onrender.com"
                   value={serverUrl}
                   onChange={(e) => setServerUrl(e.target.value)}
                 />
               </label>
+              {connStatus === 'connecting' && (
+                <div style={{ fontSize: 12, color: 'var(--gold)', marginTop: -4, marginBottom: 6 }}>
+                  Connecting... free hosts may take ~30s to wake up.
+                </div>
+              )}
+              {!serverUrl && connStatus === 'idle' && (
+                <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: -4, marginBottom: 6 }}>
+                  Paste your deployed WebSocket server URL (or set VITE_WS_URL).
+                </div>
+              )}
 
               {!onlineLobby ? (
                 <>
@@ -813,19 +901,8 @@ export function App() {
                 )}
 
                 {prompt.type === 'SETUP_PLACE_UNITS' && (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-                    <div style={{ fontSize: 12 }}>
-                      <b>Setup</b>: deploy your <b>{prompt.amount}</b> starting warriors:
-                    </div>
-                    {prompt.validTerritoryIds.map((tid) => (
-                      <button
-                        key={tid}
-                        style={{ textAlign: 'left', fontSize: 12 }}
-                        onClick={() => sendCommand({ type: 'SETUP_PLACE_UNITS', territoryId: tid })}
-                      >
-                        Deploy in <b>{view.territories[tid]?.name}</b>
-                      </button>
-                    ))}
+                  <div style={{ fontSize: 12 }}>
+                    Setup: deploy your <b>{prompt.amount}</b> starting warriors
                   </div>
                 )}
 

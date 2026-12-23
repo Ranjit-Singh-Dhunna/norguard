@@ -1149,7 +1149,11 @@ select {
 }
 
 .hud-col.right {
-  width: 274px;
+  width: auto;
+  min-width: 274px;
+  max-width: calc(100vw - 24px);
+  align-items: flex-end;
+  overflow: visible;
 }
 
 .hud-pill-header {
@@ -1273,6 +1277,8 @@ select {
 }
 
 .log-drawer {
+  width: 274px;
+  max-width: 100%;
   max-height: 290px;
   display: flex;
   flex-direction: column;
@@ -2488,6 +2494,8 @@ select {
   justify-content: flex-end;
   gap: 5px;
   flex-wrap: nowrap;
+  width: max-content;
+  max-width: 100%;
 }
 
 .hud-year-chip,

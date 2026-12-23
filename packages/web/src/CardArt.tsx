@@ -1,3 +1,5 @@
+import { assetUrl } from './assetUrl';
+
 /**
  * Unique, mature, engraved Nordic woodcut & painted-miniature card illustrations.
  * Every single card ID receives its own distinct sky palette, mountain/fjord silhouette,
@@ -307,7 +309,7 @@ export function CardArt({ cardId }: { cardId: string }) {
     <div className="tt-art-frame">
       {spec.photo && (
         <img
-          src={spec.photo}
+          src={assetUrl(spec.photo)}
           alt=""
           draggable={false}
           style={{
