@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import type { CreatureMoveEvent, YearSummary } from '@norguard/shared';
 import { CLANS, CREATURES } from '@norguard/engine';
+import { FameIcon, FoodIcon, SkullIcon, StoneIcon, SwordsIcon, WoodIcon } from './Icons';
 
 export interface CreatureReplayState {
   events: CreatureMoveEvent[];
@@ -15,6 +16,18 @@ interface YearSummaryModalProps {
 }
 
 type StepKind = 'harvest' | 'winter' | 'creatures';
+
+function formatAbilityWithIcons(note: string) {
+  const parts = note.split(/\b(Food|Wood|Stone|Lore|Fame)\b/gi);
+  return parts.map((part, i) => {
+    const low = part.toLowerCase();
+    if (low === 'food') return <FoodIcon key={i} size={11} />;
+    if (low === 'wood') return <WoodIcon key={i} size={11} />;
+    if (low === 'stone' || low === 'lore') return <StoneIcon key={i} size={11} />;
+    if (low === 'fame') return <FameIcon key={i} size={11} />;
+    return <span key={i}>{part}</span>;
+  });
+}
 
 export function YearSummaryModal({
   summary,
@@ -51,100 +64,137 @@ export function YearSummaryModal({
   const isDone = safeStepIdx >= steps.length - 1;
 
   return (
-    <div className="corner-summary-card">
-      <div className="corner-summary-head">
-        <div>
-          <div className="corner-summary-eyebrow">YEAR {summary.year} SUMMARY</div>
-          <h3 style={{ margin: 0, fontSize: 15 }}>
-            <span className={cur.kind === 'harvest' ? 'phase-harvest' : cur.kind === 'winter' ? 'phase-winter' : 'phase-creatures'}>
-              {cur.kind === 'harvest'
-                ? 'Harvest Phase'
-                : cur.kind === 'winter'
-                  ? 'Winter Phase'
-                  : 'Creature Phase'}
-            </span>
+    <div className="corner-summary-card ys-card">
+      <div className="ys-head">
+        <div className="ys-head-left">
+          <div className="ys-eyebrow">YEAR {summary.year}</div>
+          <h3 className={`ys-phase phase-${cur.kind}`}>
+            {cur.kind === 'harvest'
+              ? 'Harvest'
+              : cur.kind === 'winter'
+                ? 'Winter'
+                : 'Wild Beasts'}
           </h3>
-          <div style={{ fontSize: 10.5, color: 'var(--muted)' }}>
-            Step {stepIdx + 1}/{steps.length}
-          </div>
         </div>
-        <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-          <button className="primary" style={{ fontSize: 10.5, padding: '4px 10px' }} onClick={onContinue}>
-            {isDone ? 'Next Year' : 'Close'}
+        <div className="ys-head-right">
+          <span className="ys-step-pill">
+            {safeStepIdx + 1}/{steps.length}
+          </span>
+          <button className="primary ys-next-btn" onClick={onContinue}>
+            {isDone ? 'Next Year' : 'Skip'}
           </button>
         </div>
       </div>
 
-      <div className="corner-summary-list">
-          {summary.players.map((row, pIdx) => {
-            const harvestReached =
-              cur.kind === 'winter' ||
-              cur.kind === 'creatures' ||
-              (cur.kind === 'harvest' && (cur.playerIdx ?? 0) >= pIdx);
-            const winterReached =
-              cur.kind === 'creatures' ||
-              (cur.kind === 'winter' && (cur.playerIdx ?? 0) >= pIdx);
-            const isActiveHarvest = cur.kind === 'harvest' && cur.playerIdx === pIdx;
-            const isActiveWinter = cur.kind === 'winter' && cur.playerIdx === pIdx;
+      <div className="ys-list">
+        {summary.players.map((row, pIdx) => {
+          const harvestReached =
+            cur.kind === 'winter' ||
+            cur.kind === 'creatures' ||
+            (cur.kind === 'harvest' && (cur.playerIdx ?? 0) >= pIdx);
+          const winterReached =
+            cur.kind === 'creatures' ||
+            (cur.kind === 'winter' && (cur.playerIdx ?? 0) >= pIdx);
+          const isActiveHarvest = cur.kind === 'harvest' && cur.playerIdx === pIdx;
+          const isActiveWinter = cur.kind === 'winter' && cur.playerIdx === pIdx;
+          const hasAnyGain =
+            row.harvestFood > 0 || row.harvestWood > 0 || row.harvestLore > 0 || row.harvestFame > 0;
 
-            return (
-              <div
-                key={row.playerId}
-                className={`summary-player-row ${isActiveHarvest ? 'pulse-harvest' : ''} ${isActiveWinter ? (row.tookUnrest ? 'pulse-unrest' : 'pulse-winter') : ''}`}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <div style={{ fontWeight: 700, fontSize: 14 }}>
-                    <span className="clan-dot" style={{ background: CLANS[row.clanId].color }} />
-                    {row.name}
-                    {row.clanAbilityNote && harvestReached && (
-                      <span className="ability-chip">{row.clanAbilityNote}</span>
+          return (
+            <div
+              key={row.playerId}
+              className={`ys-row ${isActiveHarvest ? 'active-harvest' : ''} ${isActiveWinter ? (row.tookUnrest ? 'active-unrest' : 'active-winter') : ''}`}
+              style={{ '--row-clan': CLANS[row.clanId].color } as React.CSSProperties}
+            >
+              <div className="ys-player-line">
+                <span className="ys-clan-pip" />
+                <strong className="ys-player-name">{row.name}</strong>
+                {row.clanAbilityNote && harvestReached && (
+                  <span className="ys-ability-badge">
+                    {formatAbilityWithIcons(row.clanAbilityNote)}
+                  </span>
+                )}
+              </div>
+
+              {harvestReached && (
+                <div className="ys-metric-row">
+                  <span className="ys-row-tag harvest">Gain</span>
+                  <div className="ys-chips">
+                    {row.harvestFood > 0 && (
+                      <span className="ys-chip food">
+                        <FoodIcon size={13} /> +{row.harvestFood}
+                      </span>
+                    )}
+                    {row.harvestWood > 0 && (
+                      <span className="ys-chip wood">
+                        <WoodIcon size={13} /> +{row.harvestWood}
+                      </span>
+                    )}
+                    {row.harvestLore > 0 && (
+                      <span className="ys-chip stone">
+                        <StoneIcon size={13} /> +{row.harvestLore}
+                      </span>
+                    )}
+                    {row.harvestFame > 0 && (
+                      <span className="ys-chip fame">
+                        <FameIcon size={12} /> +{row.harvestFame}
+                      </span>
+                    )}
+                    {!hasAnyGain && <span className="ys-chip muted">None</span>}
+                  </div>
+                </div>
+              )}
+
+              {winterReached && (
+                <div className="ys-metric-row">
+                  <span className={`ys-row-tag ${row.tookUnrest ? 'danger' : 'winter'}`}>
+                    Upkeep
+                  </span>
+                  <div className="ys-chips">
+                    <span className="ys-chip troops">
+                      <SwordsIcon size={12} color="#334155" /> {row.unitsAtWinter}
+                    </span>
+                    <span className="ys-chip food-out">
+                      <FoodIcon size={13} /> −{row.paidFood}
+                    </span>
+                    {row.paidWood > 0 && (
+                      <span className="ys-chip wood-out">
+                        <WoodIcon size={13} /> −{row.paidWood}
+                      </span>
+                    )}
+                    {row.tookUnrest ? (
+                      <span className="ys-chip danger">
+                        <SkullIcon size={12} color="#fff1f2" /> Unrest −5 <FameIcon size={11} />
+                      </span>
+                    ) : (
+                      <span className="ys-chip ok">Safe</span>
                     )}
                   </div>
                 </div>
-
-                {harvestReached && (
-                  <div className="step-detail harvest-text">
-                    Gained: <b>+{row.harvestFood}F</b> · <b>+{row.harvestWood}W</b> · <b>+{row.harvestLore}S</b> ·{' '}
-                    <b>+{row.harvestFame}★</b>
-                    {row.closedFame > 0 ? ` (incl. +${row.closedFame}★ closed)` : ''}
-                  </div>
-                )}
-
-                {winterReached && (
-                  <div className={`step-detail ${row.tookUnrest ? 'unrest-text' : 'winter-text'}`}>
-                    Lost ({row.unitsAtWinter} units):{' '}
-                    <b>−{row.paidFood}F{row.paidWood > 0 ? ` −${row.paidWood}W` : ''}</b>
-                    {row.tookUnrest ? ' → Took 1 Unrest (-5★)!' : ' · Survived!'}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-
-          {cur.kind === 'creatures' && summary.creaturesMoved.length > 0 && (
-            <div className="summary-player-row pulse-unrest">
-              <div style={{ fontWeight: 700, marginBottom: 4 }}>
-                Creature Phase ({(cur.creatureIdx ?? 0) + 1}/{Math.max(1, moveEvents.length || summary.creaturesMoved.length)})
-              </div>
-              {moveEvents[cur.creatureIdx ?? 0] ? (
-                <div style={{ fontSize: 13, color: '#fde6c4' }}>
-                  <b>{CREATURES[moveEvents[cur.creatureIdx ?? 0]!.kind].name}</b>{' '}
-                  is stalking across the fjord…
-                  {summary.creaturesMoved[cur.creatureIdx ?? 0] && (
-                    <div style={{ fontSize: 11, color: '#fca5a5', marginTop: 3 }}>
-                      {summary.creaturesMoved[cur.creatureIdx ?? 0]}
-                    </div>
-                  )}
-                </div>
-              ) : (
-                summary.creaturesMoved.map((msg, i) => (
-                  <div key={i} style={{ fontSize: 12, color: '#fecaca' }}>
-                    • {msg}
-                  </div>
-                ))
               )}
             </div>
-          )}
+          );
+        })}
+
+        {cur.kind === 'creatures' && summary.creaturesMoved.length > 0 && (
+          <div className="ys-row active-unrest ys-creature-row">
+            <div className="ys-player-line">
+              <SkullIcon size={14} color="#be123c" />
+              <strong className="ys-player-name">
+                {moveEvents[cur.creatureIdx ?? 0]
+                  ? CREATURES[moveEvents[cur.creatureIdx ?? 0]!.kind].name
+                  : 'Wild Beasts'}
+              </strong>
+              <span className="ys-step-mini">
+                {(cur.creatureIdx ?? 0) + 1}/{Math.max(1, moveEvents.length || summary.creaturesMoved.length)}
+              </span>
+            </div>
+            <div className="ys-creature-text">
+              {summary.creaturesMoved[cur.creatureIdx ?? 0] ??
+                summary.creaturesMoved.map((m, i) => <div key={i}>{m}</div>)}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

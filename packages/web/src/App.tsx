@@ -18,7 +18,7 @@ import { Board3DView } from './Board3DView';
 import { BoardView, TileMiniPreview } from './BoardView';
 import { ClanDraft } from './ClanDraft';
 import { GuideModal } from './GuideModal';
-import { FameIcon, FoodIcon, StoneIcon, WoodIcon } from './Icons';
+import { FameIcon, FoodIcon, StoneIcon, SwordsIcon, WoodIcon } from './Icons';
 import { NordicCard } from './NordicCard';
 import { YearSummaryModal, type CreatureReplayState } from './YearSummaryModal';
 import { getModelSprite } from './modelSprites';
@@ -655,7 +655,10 @@ export function App() {
         {/* Compact Top-Left Active Player Panel */}
         <aside className="hud-col left">
           {isViewOnly ? (
-            <div className="player-corner-card compact opponent-minimal">
+            <div
+              className="player-corner-card compact opponent-minimal"
+              style={{ '--clan-color': activeClanColor } as React.CSSProperties}
+            >
               <div className="meta-name" style={{ fontSize: 13.5 }}>
                 <span className="clan-dot" style={{ background: activeClanColor }} />
                 {activeTurnPlayer.name} playing
@@ -665,7 +668,10 @@ export function App() {
               </div>
             </div>
           ) : (
-          <div className={`player-corner-card compact ${isViewOnly ? 'view-only' : ''}`}>
+          <div
+            className={`player-corner-card compact ${isViewOnly ? 'view-only' : ''}`}
+            style={{ '--clan-color': CLANS[viewerPlayer.clanId].color } as React.CSSProperties}
+          >
             <div className="compact-header-row">
               <div>
                 <div className="meta-name" style={{ fontSize: 13 }}>
@@ -688,11 +694,11 @@ export function App() {
             )}
 
             <div className="corner-res-row compact">
-              <span className="res-chip" title="Food"><FoodIcon size={13} /> <b>{viewerPlayer.resources.food}</b></span>
-              <span className="res-chip" title="Wood"><WoodIcon size={13} /> <b>{viewerPlayer.resources.wood}</b></span>
-              <span className="res-chip" title="Stone"><StoneIcon size={13} /> <b>{viewerPlayer.resources.lore}</b></span>
-              <span className="res-chip" title="Fame"><FameIcon size={12} /> <b>{viewerPlayer.fame}</b></span>
-              <span className="res-chip" title="Troops on map">⚔ <b>{viewerPlayer.unitsOnMap}</b></span>
+              <span className="res-chip res-food" title="Food"><FoodIcon size={17} /> <b>{viewerPlayer.resources.food}</b></span>
+              <span className="res-chip res-wood" title="Wood"><WoodIcon size={17} /> <b>{viewerPlayer.resources.wood}</b></span>
+              <span className="res-chip res-stone" title="Stone"><StoneIcon size={17} /> <b>{viewerPlayer.resources.lore}</b></span>
+              <span className="res-chip res-fame" title="Fame"><FameIcon size={16} /> <b>{viewerPlayer.fame}</b></span>
+              <span className="res-chip res-troops" title="Troops on map"><SwordsIcon size={16} color="#fca5a5" /> <b>{viewerPlayer.unitsOnMap}</b></span>
             </div>
 
             <div className="meta-stone-actions">

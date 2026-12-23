@@ -1,6 +1,6 @@
 import type { CardAction, CardDef } from '@norguard/shared';
 import { assetUrl } from './assetUrl';
-import { FameIcon, FoodIcon, StoneIcon, WoodIcon } from './Icons';
+import { FameIcon, FoodIcon, QuickBoltIcon, StoneIcon, WoodIcon } from './Icons';
 
 interface NordicCardProps {
   card: CardDef;
@@ -11,85 +11,9 @@ interface NordicCardProps {
   onClick?: () => void;
 }
 
-/** Exact high-definition painted Norse illustration matched to every card type. */
+/** Unique 1-to-1 artwork for every single card ID (61/61 cards). */
 function getCardImage(card: CardDef): string {
-  const id = card.id;
-  if (id === 'unrest') return '/assets/card_unrest.jpg';
-
-  // Unique Year 7 Achievement Cards (each has its own distinct art!)
-  if (id === 'ach_conqueror') return '/assets/card_raid.jpg';
-  if (id === 'ach_builder') return '/assets/card_build.jpg';
-  if (id === 'ach_skald') return '/assets/card_stone.jpg';
-  if (id === 'ach_voyager') return '/assets/card_explore.jpg';
-  if (id === 'ach_warden') return '/assets/card_feast.jpg';
-  if (id === 'ach_slayer') return '/assets/card_wood.jpg';
-  if (id === 'ach_high_king') return '/assets/card_crown.jpg';
-  if (card.deck === 'achievement') return '/assets/card_crown.jpg';
-
-  // Unique Clan Cards & 14 Clan Upgrade Cards (2 per clan)
-  if (id === 'clan_stag' || id === 'stag_up_skalds') return '/assets/card_crown.jpg';
-  if (id === 'stag_up_banner') return '/assets/card_recruit.jpg';
-  if (id === 'clan_wolf' || id === 'wolf_up_pillage') return '/assets/card_raid.jpg';
-  if (id === 'wolf_up_berserk') return '/assets/card_recruit.jpg';
-  if (id === 'clan_goat' || id === 'goat_up_feast') return '/assets/card_feast.jpg';
-  if (id === 'goat_up_pasture') return '/assets/card_wood.jpg';
-  if (id === 'clan_raven' || id === 'raven_up_fleet') return '/assets/card_explore.jpg';
-  if (id === 'raven_up_trade') return '/assets/card_wood.jpg';
-  if (id === 'clan_boar' || id === 'boar_up_runes') return '/assets/card_stone.jpg';
-  if (id === 'boar_up_shrine') return '/assets/card_build.jpg';
-  if (id === 'clan_bear' || id === 'bear_up_shield') return '/assets/card_shield.jpg';
-  if (id === 'bear_up_kaija') return '/assets/card_raid.jpg';
-  if (id === 'clan_snake') return '/assets/card_horn.jpg';
-  if (id === 'snake_up_shadow') return '/assets/card_move.jpg';
-  if (id === 'snake_up_venom') return '/assets/card_stone.jpg';
-
-  // Exact card-type matching across Starting, Early & Advanced Development decks
-  if (id === 'start_explore') {
-    return '/assets/card_explore.jpg';
-  }
-  if (id === 'start_recruit' || id === 'dev_northern_levy') {
-    return '/assets/card_recruit.jpg';
-  }
-  if (id === 'dev_shield_wall') {
-    return '/assets/card_shield.jpg';
-  }
-  if (id === 'dev_skald_horn') {
-    return '/assets/card_horn.jpg';
-  }
-  if (id === 'start_move' || id === 'dev_forced_march' || id === 'dev_mountain_pass' || id === 'dev_blitz_march') {
-    return '/assets/card_move.jpg';
-  }
-  if (id === 'start_march' || id === 'dev_longship_raid' || id === 'dev_jarls_assault' || id === 'dev_blood_feast') {
-    return '/assets/card_raid.jpg';
-  }
-  if (id === 'start_build' || id === 'dev_masonry' || id === 'dev_border_outpost' || id === 'dev_architects_guild' || id === 'dev_hearth_hall' || id === 'dev_kings_charter' || id === 'dev_settlement_drive') {
-    return '/assets/card_build.jpg';
-  }
-  if (id === 'dev_forestry' || id === 'dev_winter_stores') {
-    return '/assets/card_wood.jpg';
-  }
-  if (id === 'start_feast' || id === 'dev_harvest_feast' || id === 'dev_wild_calling') {
-    return '/assets/card_feast.jpg';
-  }
-  if (id === 'dev_saga' || id === 'dev_rune_mastery') {
-    return '/assets/card_stone.jpg';
-  }
-  if (id === 'dev_quarry_crew') {
-    return '/assets/card_wood.jpg';
-  }
-  if (id === 'dev_pioneer_party') {
-    return '/assets/card_recruit.jpg';
-  }
-  if (id === 'dev_scout_expedition') {
-    return '/assets/card_explore.jpg';
-  }
-  if (id === 'dev_trailblazers') {
-    return '/assets/card_move.jpg';
-  }
-  if (id === 'dev_grand_expedition') {
-    return '/assets/card_crown.jpg';
-  }
-  return '/assets/card_explore.jpg';
+  return `/assets/cards/${card.id}.jpg`;
 }
 
 function ActionGlyph({ action }: { action: CardAction }) {
@@ -97,7 +21,7 @@ function ActionGlyph({ action }: { action: CardAction }) {
   if (action.type === 'gain_resource' && action.resource === 'food') {
     return (
       <span className="nc-medallion res-food">
-        <FoodIcon size={13} />
+        <FoodIcon size={14} />
         <b>+{action.value ?? 1}</b>
       </span>
     );
@@ -105,7 +29,7 @@ function ActionGlyph({ action }: { action: CardAction }) {
   if (action.type === 'gain_resource' && action.resource === 'wood') {
     return (
       <span className="nc-medallion res-wood">
-        <WoodIcon size={13} />
+        <WoodIcon size={14} />
         <b>+{action.value ?? 1}</b>
       </span>
     );
@@ -113,7 +37,7 @@ function ActionGlyph({ action }: { action: CardAction }) {
   if (action.type === 'gain_resource' && action.resource === 'lore') {
     return (
       <span className="nc-medallion res-stone">
-        <StoneIcon size={13} />
+        <StoneIcon size={14} />
         <b>+{action.value ?? 1}</b>
       </span>
     );
@@ -121,7 +45,7 @@ function ActionGlyph({ action }: { action: CardAction }) {
   if (action.type === 'gain_fame') {
     return (
       <span className="nc-medallion res-fame">
-        <FameIcon size={12} />
+        <FameIcon size={13} />
         <b>+{action.value ?? 1}</b>
       </span>
     );
@@ -170,32 +94,33 @@ function ActionGlyph({ action }: { action: CardAction }) {
 
 function AchievementBadge({ cardId }: { cardId: string }) {
   if (cardId === 'ach_conqueror') {
-    return <span className="nc-medallion res-fame"><FameIcon size={12} /> <b>+1 / ⚔ Warrior</b></span>;
+    return <span className="nc-medallion res-fame"><FameIcon size={13} /> <b>+1 / Warrior</b></span>;
   }
   if (cardId === 'ach_builder') {
-    return <span className="nc-medallion res-fame"><FameIcon size={12} /> <b>+3 / ▣ Large</b></span>;
+    return <span className="nc-medallion res-fame"><FameIcon size={13} /> <b>+3 / Large</b></span>;
   }
   if (cardId === 'ach_skald') {
-    return <span className="nc-medallion res-fame"><FameIcon size={12} /> <b>+1 / 2</b> <StoneIcon size={12} /></span>;
+    return <span className="nc-medallion res-fame"><FameIcon size={13} /> <b>+1 / 2</b> <StoneIcon size={13} /></span>;
   }
   if (cardId === 'ach_voyager') {
-    return <span className="nc-medallion res-fame"><FameIcon size={12} /> <b>+1 / Territory</b></span>;
+    return <span className="nc-medallion res-fame"><FameIcon size={13} /> <b>+1 / Area</b></span>;
   }
   if (cardId === 'ach_warden') {
-    return <span className="nc-medallion res-fame"><FameIcon size={12} /> <b>+1 / 2</b> <FoodIcon size={12} /></span>;
+    return <span className="nc-medallion res-fame"><FameIcon size={13} /> <b>+1 / 2</b> <FoodIcon size={13} /></span>;
   }
   if (cardId === 'ach_slayer') {
-    return <span className="nc-medallion res-fame"><FameIcon size={12} /> <b>+1 / 2</b> <WoodIcon size={12} /></span>;
+    return <span className="nc-medallion res-fame"><FameIcon size={13} /> <b>+1 / 2</b> <WoodIcon size={13} /></span>;
   }
   if (cardId === 'ach_high_king') {
-    return <span className="nc-medallion res-fame"><FameIcon size={12} /> <b>+3 / Closed</b></span>;
+    return <span className="nc-medallion res-fame"><FameIcon size={13} /> <b>+3 / Closed</b></span>;
   }
-  return <span className="nc-medallion res-fame"><FameIcon size={12} /> <b>End Bonus</b></span>;
+  return <span className="nc-medallion res-fame"><FameIcon size={13} /> <b>End Bonus</b></span>;
 }
 
 /**
- * Tactile Nordic tabletop card featuring HD painted art, oak/bronze framing,
- * badge-only lower area (no cluttered text paragraphs!), and ⚡ Quick badges.
+ * Modern collector-edition Nordic tabletop card:
+ * Full-bleed art window (unchanged card images!), sleek fjord-basalt chassis,
+ * floating glass deck/quick pills, bold Space Grotesk title & enamel action badges.
  */
 export function NordicCard({
   card,
@@ -227,24 +152,31 @@ export function NordicCard({
       onClick={onClick}
     >
       <div className="nc-frame">
-        <div className="nc-top-band">
-          <span className="nc-deck-tag">{deckLabel}</span>
-          {card.flash ? <span className="nc-flash-tag">⚡ Quick</span> : <span className="nc-corner-rune">ᛟ</span>}
-        </div>
-
+        {/* Full-bleed upper art window with floating glass badges */}
         <div className="nc-hd-art">
           <img src={assetUrl(getCardImage(card))} alt={card.name} draggable={false} />
           <div className="nc-hd-vignette" />
+          <div className="nc-floating-tags">
+            <span className="nc-deck-tag">{deckLabel}</span>
+            {card.flash && (
+              <span className="nc-flash-tag">
+                <QuickBoltIcon size={10} />
+                Quick
+              </span>
+            )}
+          </div>
         </div>
 
+        {/* Sleek sculpted dark-basalt body */}
         <div className="nc-body hd-mode badges-only">
+          <span className="nc-accent-line" aria-hidden="true" />
           <h4 className="nc-title">{card.name}</h4>
 
           <div className="nc-actions-row">
             {isUnrest ? (
               <span className="nc-medallion res-danger">
-                <FameIcon size={11} />
-                <b>-5 End Fame</b>
+                <FameIcon size={12} />
+                <b>−5 End Fame</b>
               </span>
             ) : card.deck === 'achievement' ? (
               <AchievementBadge cardId={card.id} />

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { DieFace } from '@norguard/shared';
+import { AxeIcon, SkullIcon } from './Icons';
 
 interface DiceRoller3DProps {
   /** Engine-rolled face ID to land on (triggers tumble whenever rollKey changes) */
@@ -11,13 +12,13 @@ interface DiceRoller3DProps {
   onFaceClick?: (face: DieFace) => void;
 }
 
-const FACE_TRANSFORMS: Record<string, { rx: number; ry: number; title: string; glyph: string }> = {
-  die_0: { rx: 0, ry: 0, title: 'Blank', glyph: '·' },
-  die_1a: { rx: 0, ry: -90, title: '1 Axe', glyph: '🪓' },
-  die_2a: { rx: 0, ry: 90, title: '2 Axes', glyph: '🪓🪓' },
-  die_3a: { rx: -90, ry: 0, title: '3 Axes', glyph: '🪓🪓🪓' },
-  die_1s: { rx: 90, ry: 0, title: '1 Skull', glyph: '💀' },
-  die_hybrid: { rx: 0, ry: 180, title: '1 Axe OR 1 Skull', glyph: '🪓/💀' },
+const FACE_TRANSFORMS: Record<string, { rx: number; ry: number; title: string; tone: string }> = {
+  die_0: { rx: 0, ry: 0, title: 'Blank', tone: 'blank' },
+  die_1a: { rx: 0, ry: -90, title: '1 Axe', tone: 'axe' },
+  die_2a: { rx: 0, ry: 90, title: '2 Axes', tone: 'axe' },
+  die_3a: { rx: -90, ry: 0, title: '3 Axes', tone: 'axe-crit' },
+  die_1s: { rx: 90, ry: 0, title: '1 Skull', tone: 'skull' },
+  die_hybrid: { rx: 0, ry: 180, title: '1 Axe or 1 Skull', tone: 'hybrid' },
 };
 
 const FACE_IDS = Object.keys(FACE_TRANSFORMS);
@@ -32,6 +33,7 @@ export function DiceRoller3D({
   const [activeFace, setActiveFace] = useState(faceId);
   const [spins, setSpins] = useState({ x: 0, y: 0 });
   const [rolling, setRolling] = useState(false);
+  const [impactTick, setImpactTick] = useState(0);
   const prevKeyRef = useRef<string | number | undefined>(rollKey);
   const half = size / 2;
 
@@ -42,7 +44,10 @@ export function DiceRoller3D({
       x: prev.x + 720,
       y: prev.y + 1080,
     }));
-    window.setTimeout(() => setRolling(false), 950);
+    window.setTimeout(() => {
+      setRolling(false);
+      setImpactTick((n) => n + 1);
+    }, 900);
   };
 
   useEffect(() => {
@@ -55,9 +60,8 @@ export function DiceRoller3D({
   }, [faceId, rollKey]);
 
   const target = FACE_TRANSFORMS[activeFace] ?? FACE_TRANSFORMS['die_0']!;
-  // Resting slight isometric tilt showing front, right & top cleanly right-side up
-  const rotX = spins.x + target.rx - 14;
-  const rotY = spins.y + target.ry - 20;
+  const rotX = spins.x + target.rx - 15;
+  const rotY = spins.y + target.ry - 22;
 
   const handleTestRoll = () => {
     const pick = FACE_IDS[Math.floor(Math.random() * FACE_IDS.length)]!;
@@ -70,55 +74,93 @@ export function DiceRoller3D({
     transform,
   });
 
+  const iconSize = Math.round(size * 0.34);
+
   return (
-    <div className="dice3d-wrap">
+    <div className={`ng-dice-wrap tone-${target.tone}`}>
       <div
-        className={`dice3d-stage ${rolling ? 'rolling' : ''}`}
-        style={{ width: size + 30, height: size + 30, perspective: 520 }}
+        className={`ng-dice-stage ${rolling ? 'rolling' : ''}`}
+        style={{ width: size + 36, height: size + 36, perspective: 620 }}
       >
+        {/* Expanding impact shockwave ring when the sculpted die slams down */}
+        {impactTick > 0 && <span key={impactTick} className="ng-dice-shockwave" aria-hidden="true" />}
         <div
-          className="dice3d-cube"
+          className="ng-dice-shadow"
+          style={{ width: size * 0.88, height: size * 0.32 }}
+          aria-hidden="true"
+        />
+        <div
+          className="ng-dice-cube"
           style={{
             width: size,
             height: size,
             transform: `rotateX(${rotX}deg) rotateY(${rotY}deg)`,
           }}
         >
-          <div className="dice3d-face" style={faceStyle(`translateZ(${half}px)`)}>
-            <span className="dice3d-glyph blank">○</span>
-            <span className="dice3d-sub">BLANK</span>
+          {/* Face 0: Blank Rune */}
+          <div className="ng-dice-face blank" style={faceStyle(`translateZ(${half}px)`)}>
+            <span className="ng-dice-rune-ring" />
+            <span className="ng-dice-num">0</span>
+            <span className="ng-dice-sub">MISS</span>
           </div>
-          <div className="dice3d-face" style={faceStyle(`rotateY(90deg) translateZ(${half}px)`)}>
-            <span className="dice3d-glyph">🪓</span>
-            <span className="dice3d-sub">1 AXE</span>
+
+          {/* Face 1: 1 Axe */}
+          <div className="ng-dice-face axe" style={faceStyle(`rotateY(90deg) translateZ(${half}px)`)}>
+            <div className="ng-dice-emblem">
+              <span className="ng-dice-num">1</span>
+              <AxeIcon size={iconSize} color="#b86e06" />
+            </div>
+            <span className="ng-dice-sub">AXE</span>
           </div>
-          <div className="dice3d-face" style={faceStyle(`rotateY(-90deg) translateZ(${half}px)`)}>
-            <span className="dice3d-glyph">🪓🪓</span>
-            <span className="dice3d-sub">2 AXES</span>
+
+          {/* Face 2: 2 Axes */}
+          <div className="ng-dice-face axe" style={faceStyle(`rotateY(-90deg) translateZ(${half}px)`)}>
+            <div className="ng-dice-emblem">
+              <span className="ng-dice-num">2</span>
+              <AxeIcon size={iconSize} color="#9c5904" />
+            </div>
+            <span className="ng-dice-sub">AXES</span>
           </div>
-          <div className="dice3d-face" style={faceStyle(`rotateX(90deg) translateZ(${half}px)`)}>
-            <span className="dice3d-glyph small">🪓🪓🪓</span>
-            <span className="dice3d-sub">3 AXES</span>
+
+          {/* Face 3: 3 Axes (Critical!) */}
+          <div className="ng-dice-face axe-crit" style={faceStyle(`rotateX(90deg) translateZ(${half}px)`)}>
+            <div className="ng-dice-emblem">
+              <span className="ng-dice-num">3</span>
+              <AxeIcon size={iconSize} color="#7a4202" />
+            </div>
+            <span className="ng-dice-sub">CRIT</span>
           </div>
-          <div className="dice3d-face skull" style={faceStyle(`rotateX(-90deg) translateZ(${half}px)`)}>
-            <span className="dice3d-glyph">💀</span>
-            <span className="dice3d-sub">1 SKULL</span>
+
+          {/* Face 4: 1 Skull */}
+          <div className="ng-dice-face skull" style={faceStyle(`rotateX(-90deg) translateZ(${half}px)`)}>
+            <div className="ng-dice-emblem">
+              <span className="ng-dice-num">1</span>
+              <SkullIcon size={iconSize} color="#a8202c" />
+            </div>
+            <span className="ng-dice-sub">SKULL</span>
           </div>
-          <div className="dice3d-face hybrid" style={faceStyle(`rotateY(180deg) translateZ(${half}px)`)}>
-            <span className="dice3d-glyph small">🪓 / 💀</span>
-            <span className="dice3d-sub">CHOICE</span>
+
+          {/* Face 5: Hybrid Choice */}
+          <div className="ng-dice-face hybrid" style={faceStyle(`rotateY(180deg) translateZ(${half}px)`)}>
+            <div className="ng-dice-emblem hybrid">
+              <AxeIcon size={Math.round(iconSize * 0.85)} color="#9c5e04" />
+              <span className="ng-dice-slash">/</span>
+              <SkullIcon size={Math.round(iconSize * 0.85)} color="#a8202c" />
+            </div>
+            <span className="ng-dice-sub">CHOICE</span>
           </div>
         </div>
       </div>
-      <div className="dice3d-meta">
-        <div className="dice3d-label">{label ?? target.title}</div>
+
+      <div className="ng-dice-meta">
+        <div className={`ng-dice-pill tone-${target.tone}`}>{label ?? target.title}</div>
         {allowTestRoll && (
           <button
-            className="dice3d-roll-btn"
+            className="ng-dice-roll-btn"
             onClick={handleTestRoll}
             disabled={rolling}
           >
-            {rolling ? 'Rolling…' : 'Roll 3D Die'}
+            {rolling ? 'Rolling…' : 'Test Roll'}
           </button>
         )}
       </div>

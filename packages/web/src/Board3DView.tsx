@@ -2,6 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import type { CreatureMoveEvent, MapTileDef, PlacedTile, ProjectedGameState, Rotation } from '@norguard/shared';
 import {
   BUILDINGS,
@@ -14,6 +19,22 @@ import {
 import { assetUrl } from './assetUrl';
 import type { HoverInfo } from './BoardView';
 import { getModelSprite, useModelSprites } from './modelSprites';
+import {
+  makeCountShieldSprite,
+  makeCreatureBadgeSprite,
+  makeCrispPillSprite,
+} from './scene3d/badges';
+import { buildLivingEnvironment, type AnimatedEnvHandle } from './scene3d/environment';
+import { buildCoastalEdgeTrim, buildSculptedCliffGeometry } from './scene3d/islandGeometry';
+import {
+  attachBuildingBanner,
+  attachRunicAuraRing,
+  createContactShadow,
+  enhanceGlbPrototype,
+} from './scene3d/modelEnhancer';
+import { SCENE_MOODS, getMoodForPhase, type SceneMood } from './scene3d/moods';
+import { SceneParticles } from './scene3d/particles';
+import { createNordicWater, createSkyDome } from './scene3d/shaders';
 
 export interface Board3DViewProps {
   state: ProjectedGameState;
@@ -34,7 +55,7 @@ export interface Board3DViewProps {
 }
 
 const CELL_SIZE = 2.5;
-const TILE_HEIGHT = 0.34;
+const TILE_HEIGHT = 0.42;
 const WATER_Y = 0.0;
 
 /** Deterministic pseudo-random helper so terrain grain is stable across re-renders */
@@ -43,61 +64,40 @@ function seeded(n: number): number {
   return x - Math.floor(x);
 }
 
-/** Procedural rocky earth cliff strata texture for tile sides (gives real physical depth!) */
-function createCliffTexture(): THREE.CanvasTexture {
+let cachedCliffTex: THREE.CanvasTexture | null = null;
+/** Procedural rocky earth cliff strata texture for tile sides (cached once across rebuilds!) */
+function getSharedCliffTexture(): THREE.CanvasTexture {
+  if (cachedCliffTex) return cachedCliffTex;
   const c = document.createElement('canvas');
   c.width = 256;
   c.height = 128;
   const ctx = c.getContext('2d')!;
-  // Upper moss overhang band
-  ctx.fillStyle = '#4c6630';
-  ctx.fillRect(0, 0, 256, 22);
-  // Layered soil & stone strata
+  // Upper lush moss overhang band
+  ctx.fillStyle = '#4a6b2f';
+  ctx.fillRect(0, 0, 256, 20);
+  // Layered basalt, slate & warm earth strata
   const bands: Array<[number, number, string]> = [
-    [22, 24, '#6b5036'],
-    [46, 30, '#5a4938'],
-    [76, 28, '#535852'],
-    [104, 24, '#3c403c'],
+    [20, 22, '#6d543c'],
+    [42, 26, '#5c5246'],
+    [68, 30, '#4f5a60'],
+    [98, 30, '#364148'],
   ];
   for (const [y, h, col] of bands) {
     ctx.fillStyle = col;
     ctx.fillRect(0, y, 256, h);
   }
-  for (let i = 0; i < 420; i++) {
+  for (let i = 0; i < 480; i++) {
     const rx = seeded(i * 3.1) * 256;
-    const ry = 20 + seeded(i * 7.3) * 108;
-    const rw = 3 + seeded(i * 2.7) * 10;
+    const ry = 18 + seeded(i * 7.3) * 110;
+    const rw = 3 + seeded(i * 2.7) * 11;
     const rh = 2 + seeded(i * 5.9) * 6;
-    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,245,220,0.08)' : 'rgba(15,15,15,0.2)';
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,245,220,0.09)' : 'rgba(12,16,20,0.22)';
     ctx.fillRect(rx, ry, rw, rh);
   }
   const tex = new THREE.CanvasTexture(c);
   tex.wrapS = THREE.RepeatWrapping;
   tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-/** Procedural subtle shimmering water ripple texture */
-function createWaterTexture(): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 512;
-  const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#5c9eb5';
-  ctx.fillRect(0, 0, 512, 512);
-  for (let i = 0; i < 160; i++) {
-    const x = seeded(i * 11.3) * 512;
-    const y = seeded(i * 4.7) * 512;
-    const w = 24 + seeded(i * 2.1) * 64;
-    ctx.fillStyle = i % 3 === 0 ? 'rgba(215, 244, 255, 0.14)' : 'rgba(30, 74, 96, 0.14)';
-    ctx.beginPath();
-    ctx.ellipse(x, y, w, 3 + seeded(i) * 4, 0, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(8, 8);
-  tex.colorSpace = THREE.SRGBColorSpace;
+  cachedCliffTex = tex;
   return tex;
 }
 
@@ -142,11 +142,11 @@ function createTileCanvases(
   ctx.fillRect(0, 0, b.width * 100, b.height * 100);
 
   const terrainPalette: Record<string, [string, string, string]> = {
-    meadow: ['#bbd166', '#94b043', '#718d32'],
-    forest: ['#97b54a', '#709032', '#4c6821'],
-    rocks: ['#b8b98b', '#939666', '#6b6f4a'],
-    coast: ['#d1c794', '#9cb468', '#739048'],
-    snow: ['#edf3f2', '#c8d6d6', '#9bb0b2'],
+    meadow: ['#a4be58', '#839f3b', '#637e2a'],
+    forest: ['#87a541', '#65852c', '#455f1d'],
+    rocks: ['#a8aa7f', '#878a5f', '#616544'],
+    coast: ['#c2b886', '#8fa85e', '#698540'],
+    snow: ['#ced9db', '#afc2c5', '#879fa3'],
   };
 
   for (const r of def.regions) {
@@ -584,7 +584,13 @@ function loadGlbPrototype(modelId: string): Promise<THREE.Group> {
     p = new Promise<THREE.Group>((resolve, reject) => {
       sharedLoader.load(
         assetUrl(`/models/${modelId}.glb`),
-        (gltf) => resolve(gltf.scene),
+        (gltf) => {
+          // Keep Runestone in its exact original look per user request!
+          if (modelId !== 'runestone') {
+            enhanceGlbPrototype(modelId, gltf.scene);
+          }
+          resolve(gltf.scene);
+        },
         undefined,
         (err) => reject(err),
       );
@@ -856,28 +862,7 @@ function findRegionAtTilePoint(def: MapTileDef, localX: number, localY: number):
 }
 
 function makePillSprite(text: string, bg: string, fg: string, border: string): THREE.Sprite {
-  const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 64;
-  const ctx = c.getContext('2d')!;
-  ctx.fillStyle = bg;
-  ctx.strokeStyle = border;
-  ctx.lineWidth = 5;
-  ctx.beginPath();
-  ctx.roundRect(8, 8, 240, 48, 24);
-  ctx.fill();
-  ctx.stroke();
-  ctx.font = 'bold 26px Inter, system-ui, sans-serif';
-  ctx.fillStyle = fg;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(text, 128, 33);
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
-  const sp = new THREE.Sprite(mat);
-  sp.scale.set(0.84, 0.21, 1);
-  return sp;
+  return makeCrispPillSprite(text, bg, fg, border, 0.92, 0.24);
 }
 
 export function Board3DView({
@@ -902,12 +887,33 @@ export function Board3DView({
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
   const pickablesRef = useRef<THREE.Object3D[]>([]);
-  const animatedRefs = useRef<Array<{ obj: THREE.Object3D; mode: 'bob' | 'flicker' | 'ripple' | 'creatureArc' | 'trailFade'; baseY: number; phase: number; from?: THREE.Vector3; to?: THREE.Vector3; startedAt?: number; duration?: number }>>([]);
+  const animatedRefs = useRef<
+    Array<{
+      obj: THREE.Object3D;
+      mode: 'bob' | 'flicker' | 'ripple' | 'creatureArc' | 'trailFade' | 'tileDrop' | 'popIn' | 'sway' | 'breathe' | 'bannerWave' | 'spinHalo' | 'pulseHalo';
+      baseY: number;
+      phase: number;
+      from?: THREE.Vector3;
+      to?: THREE.Vector3;
+      startedAt?: number;
+      duration?: number;
+      targetScale?: number;
+    }>
+  >([]);
   const stateRef = useRef(state);
   stateRef.current = state;
   const clockRef = useRef<THREE.Clock | null>(null);
   const didInitialCenterRef = useRef(false);
   const prevClosedIdsRef = useRef<Set<string> | null>(null);
+  const prevTileKeysRef = useRef<Set<string> | null>(null);
+  const prevBuildingKeysRef = useRef<Set<string> | null>(null);
+  const boardCenterVecRef = useRef(new THREE.Vector3(2.5, 0, 2.5));
+  const boardSpanRef = useRef(6);
+  const waterMaskUpdaterRef = useRef<
+    ((coords: Array<{ x: number; y: number; w: number; h: number }>, cellSize: number) => void) | null
+  >(null);
+  const particlesRef = useRef<SceneParticles | null>(null);
+  const targetMoodRef = useRef<SceneMood>(SCENE_MOODS['day']!);
   const [recentClosedIds, setRecentClosedIds] = useState<Set<string>>(new Set());
   const [panMode, setPanMode] = useState(true);
   const [hover, setHover] = useState<{ info: HoverInfo; x: number; y: number } | null>(null);
@@ -1008,22 +1014,44 @@ export function Board3DView({
     if (!host) return;
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x4b89a6);
-    scene.fog = new THREE.Fog(0x4b89a6, 26, 66);
+    const initialMood = SCENE_MOODS['day']!;
+    scene.background = new THREE.Color(initialMood.fogColor);
+    const fog = new THREE.Fog(initialMood.fogColor, initialMood.fogNear, initialMood.fogFar);
+    scene.fog = fog;
 
-    const camera = new THREE.PerspectiveCamera(36, Math.max(host.clientWidth, 1) / Math.max(host.clientHeight, 1), 0.1, 140);
+    const camera = new THREE.PerspectiveCamera(36, Math.max(host.clientWidth, 1) / Math.max(host.clientHeight, 1), 0.1, 180);
     camera.position.set(0, 6.2, 7.6);
     cameraRef.current = camera;
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(host.clientWidth || 800, host.clientHeight || 600);
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.1;
+    renderer.toneMappingExposure = initialMood.exposure;
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
     host.innerHTML = '';
     host.appendChild(renderer.domElement);
+
+    // Subtle real-time sky environment reflections without washing out bright snow/grass tiles!
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
+    scene.environment = envRT.texture;
+    scene.environmentIntensity = 0.22;
+
+    // Post-processing: ultra-selective bloom ONLY on blazing sun disc, flames & embers (never tiles!)
+    const composer = new EffectComposer(renderer);
+    const renderPass = new RenderPass(scene, camera);
+    composer.addPass(renderPass);
+    const bloomPass = new UnrealBloomPass(
+      new THREE.Vector2(host.clientWidth || 800, host.clientHeight || 600),
+      0.13,
+      0.38,
+      1.45, // high HDR threshold so terrain tiles stay rich & matte with zero glow!
+    );
+    composer.addPass(bloomPass);
+    composer.addPass(new OutputPass());
 
     const controls = new OrbitControls(camera, renderer.domElement);
     // The mode effect runs before this one on first mount, when controlsRef is
@@ -1037,53 +1065,56 @@ export function Board3DView({
     controls.enablePan = true;
     controls.screenSpacePanning = false; // pan smoothly along the horizontal map plane!
     controls.zoomToCursor = true; // zoom directly onto ANY tile under your cursor!
-    controls.panSpeed = 1.15;
-    controls.maxPolarAngle = Math.PI / 2 - 0.1;
-    controls.minDistance = 2.0;
-    controls.maxDistance = 30;
+    controls.panSpeed = 1.1;
+    controls.maxPolarAngle = Math.PI / 2 - 0.12; // allows gorgeous low scenic fjord views without dipping under water!
+    controls.minDistance = 2.4;
+    controls.maxDistance = 30.0; // scenic panoramic zoom-out showcasing mountains, ships & birds!
     controlsRef.current = controls;
 
-    // Warm golden sunlit lighting
-    const hemi = new THREE.HemisphereLight(0xfff9ea, 0x4b6a7a, 1.0);
+    // 1. Custom GLSL Nordic Sky Dome with Sun Disc, Horizon Glow & Winter Northern Lights!
+    const sky = createSkyDome();
+    scene.add(sky.mesh);
+
+    // 2. Three-point Painterly Nordic Lighting (Golden Sun + Cool Fjord Fill + Crisp Bad North Rim!)
+    const hemi = new THREE.HemisphereLight(initialMood.hemiSky, initialMood.hemiGround, initialMood.hemiIntensity);
     scene.add(hemi);
 
-    const sun = new THREE.DirectionalLight(0xffe7bf, 2.05);
-    sun.position.set(9, 13, 8);
+    const sun = new THREE.DirectionalLight(initialMood.sunColor, initialMood.sunIntensity);
+    sun.position.set(...initialMood.sunPos);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
     sun.shadow.camera.near = 2;
-    sun.shadow.camera.far = 42;
-    sun.shadow.camera.left = -16;
-    sun.shadow.camera.right = 16;
-    sun.shadow.camera.top = 16;
-    sun.shadow.camera.bottom = -16;
-    sun.shadow.bias = -0.0005;
-    sun.shadow.radius = 2.5;
+    sun.shadow.camera.far = 48;
+    sun.shadow.camera.left = -18;
+    sun.shadow.camera.right = 18;
+    sun.shadow.camera.top = 18;
+    sun.shadow.camera.bottom = -18;
+    sun.shadow.bias = -0.0004;
+    sun.shadow.normalBias = 0.025;
+    sun.shadow.radius = 2.8;
     scene.add(sun);
 
-    const fill = new THREE.DirectionalLight(0x93c5fd, 0.58);
-    fill.position.set(-10, 6, -8);
+    const fill = new THREE.DirectionalLight(initialMood.fillColor, initialMood.fillIntensity);
+    fill.position.set(-12, 8, -10);
     scene.add(fill);
 
-    // Calm solid Nordic blue sea with gentle moving small waves!
-    const waterGeo = new THREE.PlaneGeometry(160, 160, 48, 48);
-    const waterBaseZ = new Float32Array(waterGeo.attributes.position!.count);
-    for (let i = 0; i < waterGeo.attributes.position!.count; i++) {
-      waterBaseZ[i] = waterGeo.attributes.position!.getZ(i);
-    }
-    const water = new THREE.Mesh(
-      waterGeo,
-      new THREE.MeshStandardMaterial({
-        color: 0x4b89a6,
-        roughness: 0.42,
-        metalness: 0.12,
-        flatShading: true,
-      }),
-    );
-    water.rotation.x = -Math.PI / 2;
-    water.position.y = WATER_Y;
-    water.receiveShadow = true;
-    scene.add(water);
+    const rim = new THREE.DirectionalLight(initialMood.rimColor, initialMood.rimIntensity);
+    rim.position.set(-6, 7, 14);
+    scene.add(rim);
+
+    // 3. Custom GLSL Stylized Nordic Fjord Water with Real-Time Shoreline Foam & Aquamarine Shallows!
+    const nordicWater = createNordicWater();
+    scene.add(nordicWater.mesh);
+    waterMaskUpdaterRef.current = nordicWater.updateIslandMask;
+
+    // 4. Living Nordic Archipelago (Snowy Fjord Mountains, Sea Stacks, Clouds, Flapping Birds & Longships!)
+    const livingEnv: AnimatedEnvHandle = buildLivingEnvironment(scene);
+
+    // 5. GPU-Friendly Particle & VFX Manager (Snow/Leaves/Pollen/Embers, Chimney Smoke, Splashes & Sparks!)
+    const particles = new SceneParticles(scene);
+    particlesRef.current = particles;
+    let activeParticleKind = initialMood.particleKind;
+    particles.setAmbientMode(initialMood.particleKind, initialMood.particleColor);
 
     const dynamicGroup = new THREE.Group();
     scene.add(dynamicGroup);
@@ -1256,6 +1287,8 @@ export function Board3DView({
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
+      composer.setSize(w, h);
+      bloomPass.resolution.set(w, h);
     };
     const ro = new ResizeObserver(onResize);
     ro.observe(host);
@@ -1264,28 +1297,91 @@ export function Board3DView({
     clockRef.current = clock;
     const fwd = new THREE.Vector3();
     const right = new THREE.Vector3();
+    const tmpColor = new THREE.Color();
+    const tmpSunPos = new THREE.Vector3();
+    let sparkTimer = 0;
     let rafId = 0;
 
     const animate = () => {
       rafId = requestAnimationFrame(animate);
       const dt = Math.min(clock.getDelta(), 0.05);
       const t = clock.elapsedTime;
+      const bc = boardCenterVecRef.current;
 
-      // Subtle gentle moving waves on the Nordic sea plane
-      const wPos = waterGeo.attributes.position!;
-      for (let i = 0; i < wPos.count; i++) {
-        const wx = wPos.getX(i);
-        const wy = wPos.getY(i);
-        const wave =
-          Math.sin(wx * 0.45 + t * 1.15) * 0.045 +
-          Math.cos(wy * 0.38 + t * 0.9) * 0.035;
-        wPos.setZ(i, waterBaseZ[i]! + wave);
+      // Smoothly interpolate Nordic time-of-day & seasonal lighting mood!
+      const mood = targetMoodRef.current;
+      const lerpAmt = Math.min(1, dt * 1.45);
+      const lerpUniformCol = (u: THREE.IUniform, hex: number) => {
+        tmpColor.setHex(hex);
+        (u.value as THREE.Color).lerp(tmpColor, lerpAmt);
+      };
+      lerpUniformCol(sky.uniforms['uTopColor']!, mood.skyTop);
+      lerpUniformCol(sky.uniforms['uMidColor']!, mood.skyMid);
+      lerpUniformCol(sky.uniforms['uHorizonColor']!, mood.skyHorizon);
+      lerpUniformCol(sky.uniforms['uBottomColor']!, mood.skyBottom);
+      lerpUniformCol(sky.uniforms['uSunColor']!, mood.sunColor);
+      lerpUniformCol(sky.uniforms['uSunGlowColor']!, mood.sunGlowColor);
+      sky.uniforms['uTime']!.value = t;
+      sky.uniforms['uAuroraOpacity']!.value +=
+        (mood.auroraOpacity - (sky.uniforms['uAuroraOpacity']!.value as number)) * lerpAmt;
+
+      tmpSunPos.set(...mood.sunPos);
+      sun.position.lerp(tmpSunPos, lerpAmt);
+      (sky.uniforms['uSunDir']!.value as THREE.Vector3).copy(sun.position).normalize();
+      sun.color.lerp(tmpColor.setHex(mood.sunColor), lerpAmt);
+      sun.intensity += (mood.sunIntensity - sun.intensity) * lerpAmt;
+      hemi.color.lerp(tmpColor.setHex(mood.hemiSky), lerpAmt);
+      hemi.groundColor.lerp(tmpColor.setHex(mood.hemiGround), lerpAmt);
+      hemi.intensity += (mood.hemiIntensity - hemi.intensity) * lerpAmt;
+      fill.color.lerp(tmpColor.setHex(mood.fillColor), lerpAmt);
+      fill.intensity += (mood.fillIntensity - fill.intensity) * lerpAmt;
+      rim.color.lerp(tmpColor.setHex(mood.rimColor), lerpAmt);
+      rim.intensity += (mood.rimIntensity - rim.intensity) * lerpAmt;
+
+      fog.color.lerp(tmpColor.setHex(mood.fogColor), lerpAmt);
+      fog.near += (mood.fogNear - fog.near) * lerpAmt;
+      fog.far += (mood.fogFar - fog.far) * lerpAmt;
+      (scene.background as THREE.Color).copy(fog.color);
+      renderer.toneMappingExposure += (mood.exposure - renderer.toneMappingExposure) * lerpAmt;
+
+      nordicWater.uniforms['uTime']!.value = t;
+      lerpUniformCol(nordicWater.uniforms['uDeepColor']!, mood.waterDeep);
+      lerpUniformCol(nordicWater.uniforms['uShallowColor']!, mood.waterShallow);
+      lerpUniformCol(nordicWater.uniforms['uFoamColor']!, mood.waterFoam);
+      lerpUniformCol(nordicWater.uniforms['uGlintColor']!, mood.waterGlint);
+      lerpUniformCol(nordicWater.uniforms['uSkyHorizonColor']!, mood.skyHorizon);
+      lerpUniformCol(nordicWater.uniforms['uFogColor']!, mood.fogColor);
+      nordicWater.uniforms['uFogNear']!.value = fog.near;
+      nordicWater.uniforms['uFogFar']!.value = fog.far;
+      (nordicWater.uniforms['uSunDir']!.value as THREE.Vector3).copy(sun.position).normalize();
+      nordicWater.mesh.position.set(bc.x, WATER_Y, bc.z);
+      sky.mesh.position.set(bc.x, 0, bc.z);
+
+      if (activeParticleKind !== mood.particleKind) {
+        activeParticleKind = mood.particleKind;
+        particles.setAmbientMode(mood.particleKind, mood.particleColor);
       }
-      wPos.needsUpdate = true;
-      waterGeo.computeVertexNormals();
+
+      // Living archipelago world & particle systems!
+      livingEnv.update(t, dt, bc);
+      particles.update(t, dt, bc);
+
+      // Emit fiery sparks over active battlefield!
+      const ab = stateRef.current.activeBattle;
+      if (ab) {
+        sparkTimer += dt;
+        if (sparkTimer > 0.14) {
+          sparkTimer = 0;
+          const bt = stateRef.current.territories[ab.territoryId];
+          if (bt) {
+            const bp = worldFromSvg(bt.centroid.x, bt.centroid.y);
+            particles.spawnCombatSparks(bp.x, TILE_HEIGHT + 0.55, bp.z, 3);
+          }
+        }
+      }
 
       // Smooth WASD / Arrow camera panning across the archipelago
-      const panAmount = dt * 6.5;
+      const panAmount = dt * 6.8;
       if (keysDown.size > 0) {
         camera.getWorldDirection(fwd);
         fwd.y = 0;
@@ -1302,36 +1398,104 @@ export function Board3DView({
         }
       }
 
+      // Allow scenic panoramic zoom-out & panning (a little past the mountains is OK, never far into empty void!)
+      const maxPanR = Math.min(24, Math.max(11, boardSpanRef.current * 0.9 + 7));
+      const tx = controls.target.x - bc.x;
+      const tz = controls.target.z - bc.z;
+      const tDist = Math.hypot(tx, tz);
+      if (tDist > maxPanR) {
+        const s = maxPanR / tDist;
+        const dx = tx * (s - 1);
+        const dz = tz * (s - 1);
+        controls.target.x += dx;
+        controls.target.z += dz;
+        camera.position.x += dx;
+        camera.position.z += dz;
+      }
+      const maxCamR = 40;
+      const cx = camera.position.x - bc.x;
+      const cz = camera.position.z - bc.z;
+      const cDist = Math.hypot(cx, cz);
+      if (cDist > maxCamR) {
+        const s = maxCamR / cDist;
+        camera.position.x = bc.x + cx * s;
+        camera.position.z = bc.z + cz * s;
+      }
+      if (camera.position.y < 1.35) camera.position.y = 1.35;
+
       for (const a of animatedRefs.current) {
         if (a.mode === 'bob') {
-          a.obj.position.y = a.baseY + Math.sin(t * 2.8 + a.phase) * 0.08;
+          a.obj.position.y = a.baseY + Math.sin(t * 2.8 + a.phase) * 0.085;
+        } else if (a.mode === 'breathe') {
+          const s = 1 + Math.sin(t * 2.4 + a.phase) * 0.032;
+          a.obj.scale.y = (a.targetScale ?? 1) * s;
+        } else if (a.mode === 'sway') {
+          a.obj.rotation.z = Math.sin(t * 1.45 + a.phase) * 0.032;
+        } else if (a.mode === 'bannerWave') {
+          // Graceful waving cloth pennant in the Nordic sea breeze!
+          const flag = a.obj as THREE.Mesh;
+          flag.rotation.y = Math.sin(t * 4.2 + a.phase) * 0.24;
+          const pos = flag.geometry.attributes.position;
+          if (pos) {
+            for (let vi = 0; vi < pos.count; vi++) {
+              const fx = pos.getX(vi);
+              pos.setZ(vi, Math.sin(fx * 16 - t * 6.5 + a.phase) * 0.025 * (fx / 0.24));
+            }
+            pos.needsUpdate = true;
+          }
+        } else if (a.mode === 'spinHalo') {
+          a.obj.rotation.z = t * 0.85 + a.phase;
+          a.obj.position.y = a.baseY + Math.sin(t * 2.1 + a.phase) * 0.03;
+        } else if (a.mode === 'pulseHalo') {
+          const ps = 0.94 + Math.sin(t * 2.4 + a.phase) * 0.09;
+          a.obj.scale.setScalar(ps);
+          const mat = (a.obj as THREE.Mesh).material as THREE.MeshBasicMaterial;
+          if (mat) mat.opacity = 0.45 + Math.sin(t * 2.4 + a.phase) * 0.25;
         } else if (a.mode === 'flicker') {
-          a.obj.scale.y = 0.88 + Math.sin(t * 14 + a.phase) * 0.16;
+          a.obj.scale.y = 0.86 + Math.sin(t * 15 + a.phase) * 0.18;
+          a.obj.scale.x = 0.92 + Math.cos(t * 12 + a.phase) * 0.09;
         } else if (a.mode === 'ripple') {
-          const cycle = ((t * 0.9 + a.phase) % 1);
+          const cycle = (t * 0.9 + a.phase) % 1;
           const sc = 0.35 + cycle * 1.45;
           a.obj.scale.set(sc, sc, 1);
           const mat = (a.obj as THREE.Mesh).material as THREE.MeshBasicMaterial;
           if (mat) mat.opacity = (1 - cycle) * 0.72;
+        } else if (a.mode === 'tileDrop') {
+          const dur = a.duration ?? 0.68;
+          const elapsed = Math.max(0, t - (a.startedAt ?? 0));
+          const u = Math.min(1, elapsed / dur);
+          // Springy easeOutBack sky-drop landing!
+          const c1 = 1.7;
+          const c3 = c1 + 1;
+          const e = 1 + c3 * Math.pow(u - 1, 3) + c1 * Math.pow(u - 1, 2);
+          a.obj.position.y = a.baseY + (1 - e) * 3.8;
+        } else if (a.mode === 'popIn') {
+          const dur = a.duration ?? 0.48;
+          const elapsed = Math.max(0, t - (a.startedAt ?? 0));
+          const u = Math.min(1, elapsed / dur);
+          const c1 = 2.1;
+          const c3 = c1 + 1;
+          const e = 1 + c3 * Math.pow(u - 1, 3) + c1 * Math.pow(u - 1, 2);
+          const sc = Math.max(0.01, (a.targetScale ?? 1) * e);
+          a.obj.scale.setScalar(sc);
         } else if (a.mode === 'creatureArc' && a.from && a.to) {
           const dur = a.duration ?? 1.15;
           const elapsed = Math.max(0, t - (a.startedAt ?? 0));
           const u = Math.min(1, elapsed / dur);
-          // Smooth ease-in-out glide with heroic parabolic hop!
           const e = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
           a.obj.position.lerpVectors(a.from, a.to, e);
-          a.obj.position.y = a.baseY + Math.sin(u * Math.PI) * 0.72;
+          a.obj.position.y = a.baseY + Math.sin(u * Math.PI) * 0.85;
           a.obj.rotation.y = Math.atan2(a.to.x - a.from.x, a.to.z - a.from.z);
         } else if (a.mode === 'trailFade') {
           const dur = a.duration ?? 1.25;
           const elapsed = Math.max(0, t - (a.startedAt ?? 0));
           const u = Math.min(1, elapsed / dur);
           const mat = (a.obj as THREE.Mesh).material as THREE.MeshBasicMaterial;
-          if (mat) mat.opacity = u >= 1 ? 0 : (1 - u) * 0.55;
+          if (mat) mat.opacity = u >= 1 ? 0 : (1 - u) * 0.62;
         }
       }
       controls.update();
-      renderer.render(scene, camera);
+      composer.render();
     };
     animate();
 
@@ -1343,10 +1507,26 @@ export function Board3DView({
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       renderer.domElement.removeEventListener('pointermove', onPointerMove);
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
+      livingEnv.dispose();
+      particles.dispose();
+      particlesRef.current = null;
+      envRT.dispose();
+      pmrem.dispose();
+      composer.dispose();
       controls.dispose();
       renderer.dispose();
     };
   }, []);
+
+  // Keep mood & water center synced dynamically with game phase & board bounds
+  useEffect(() => {
+    targetMoodRef.current = getMoodForPhase(state.phase, state.year, Boolean(state.activeBattle));
+  }, [state.phase, state.year, state.activeBattle]);
+
+  useEffect(() => {
+    boardCenterVecRef.current.set(boardCenter.x, 0, boardCenter.z);
+    boardSpanRef.current = boardCenter.span;
+  }, [boardCenter.x, boardCenter.z, boardCenter.span]);
 
   // Only center the camera ONCE on initial load: never rip camera away when user pans/zooms!
   useEffect(() => {
@@ -1373,15 +1553,57 @@ export function Board3DView({
       for (const rk of t.memberRegions) rkToTerritory.set(rk, t.id);
     }
 
-    const cliffTex = createCliffTexture();
-    const cliffMat = new THREE.MeshStandardMaterial({ map: cliffTex, roughness: 0.92, metalness: 0.02 });
+    const cliffTex = getSharedCliffTexture();
+    const cliffMat = new THREE.MeshStandardMaterial({ map: cliffTex, roughness: 0.9, metalness: 0.04, flatShading: true });
     const lipMat = new THREE.MeshStandardMaterial({ color: 0x526e32, roughness: 0.88 });
     const regionWorldPos = new Map<string, { x: number; z: number; slot: string }>();
     const regionTileLocalAvoid = new Map<string, Array<{ x: number; y: number; r: number }>>();
     const topY = WATER_Y + TILE_HEIGHT;
     const isBuildMode = Boolean(highlightSlotRegionKeys && highlightSlotRegionKeys.size > 0);
 
-    // === Render every placed tile as a rich textured 2-layer 3D terrain slab ===
+    // Build set of occupied grid cells so ONLY exposed outer ocean edges get sculpted cliffs & boulders!
+    const occupiedCells = new Set<string>();
+    const maskCoords: Array<{ x: number; y: number; w: number; h: number }> = [];
+    for (const pt of state.placedTiles) {
+      const def = TILES[pt.tileId];
+      if (!def) continue;
+      for (const cell of def.cells) {
+        let cx = cell.x;
+        let cy = cell.y;
+        const b = getTileBounds(def);
+        if (pt.rotation === 90) {
+          cx = b.height - 1 - cell.y;
+          cy = cell.x;
+        } else if (pt.rotation === 180) {
+          cx = b.width - 1 - cell.x;
+          cy = b.height - 1 - cell.y;
+        } else if (pt.rotation === 270) {
+          cx = cell.y;
+          cy = b.width - 1 - cell.x;
+        }
+        const gx = pt.x + cx;
+        const gy = pt.y + cy;
+        occupiedCells.add(`${gx},${gy}`);
+        maskCoords.push({ x: gx, y: gy, w: 1, h: 1 });
+      }
+    }
+    waterMaskUpdaterRef.current?.(maskCoords, CELL_SIZE);
+
+    // Track newly placed tiles & buildings to trigger juicy drop-in splash & dust pop-in animations!
+    const curTileKeys = new Set(state.placedTiles.map((pt, i) => `${i}:${pt.tileId}:${pt.x}:${pt.y}`));
+    const prevTileKeys = prevTileKeysRef.current;
+    const isInitialTiles = prevTileKeys === null;
+    prevTileKeysRef.current = curTileKeys;
+
+    const curBuildingKeys = new Set(state.buildings.map((b) => `${b.regionKey}:${b.defId}`));
+    const prevBuildingKeys = prevBuildingKeysRef.current;
+    const isInitialBuildings = prevBuildingKeys === null;
+    prevBuildingKeysRef.current = curBuildingKeys;
+
+    const smokeSources: THREE.Vector3[] = [];
+    const nowClock = clockRef.current?.elapsedTime ?? 0;
+
+    // === Render every placed tile as a sculpted Bad North / Dorfromantik 3D island ===
     state.placedTiles.forEach((pt, idx) => {
       const def = TILES[pt.tileId];
       if (!def) return;
@@ -1414,12 +1636,62 @@ export function Board3DView({
       void floodColorNum;
 
       const tileGroup = new THREE.Group();
-      tileGroup.position.set((pt.x + rw / 2) * CELL_SIZE, 0, (pt.y + rh / 2) * CELL_SIZE);
+      const tileWorldCenterX = (pt.x + rw / 2) * CELL_SIZE;
+      const tileWorldCenterZ = (pt.y + rh / 2) * CELL_SIZE;
+      tileGroup.position.set(tileWorldCenterX, 0, tileWorldCenterZ);
       tileGroup.rotation.y = (-pt.rotation * Math.PI) / 180;
+
+      // Sky-drop spring-bounce animation + fjord splash burst for newly explored tiles!
+      const tKey = `${idx}:${pt.tileId}:${pt.x}:${pt.y}`;
+      if (!isInitialTiles && !prevTileKeys.has(tKey)) {
+        tileGroup.position.y = 3.8;
+        animatedRefs.current.push({
+          obj: tileGroup,
+          mode: 'tileDrop',
+          baseY: 0,
+          phase: idx,
+          startedAt: nowClock,
+          duration: 0.68,
+        });
+        particlesRef.current?.spawnTileSplash(tileWorldCenterX, WATER_Y, tileWorldCenterZ);
+      }
+
+      const dirMap = (dx: number, dy: number): { wx: number; wy: number } => {
+        if (pt.rotation === 90) return { wx: -dy, wy: dx };
+        if (pt.rotation === 180) return { wx: -dx, wy: -dy };
+        if (pt.rotation === 270) return { wx: dy, wy: -dx };
+        return { wx: dx, wy: dy };
+      };
 
       for (const cell of def.cells) {
         const localX = (cell.x - b.width / 2 + 0.5) * CELL_SIZE;
         const localZ = (cell.y - b.height / 2 + 0.5) * CELL_SIZE;
+
+        // Compute world grid cell & which of its 4 sides face open ocean!
+        let rcx = cell.x;
+        let rcy = cell.y;
+        if (pt.rotation === 90) {
+          rcx = b.height - 1 - cell.y;
+          rcy = cell.x;
+        } else if (pt.rotation === 180) {
+          rcx = b.width - 1 - cell.x;
+          rcy = b.height - 1 - cell.y;
+        } else if (pt.rotation === 270) {
+          rcx = cell.y;
+          rcy = b.width - 1 - cell.x;
+        }
+        const gx = pt.x + rcx;
+        const gy = pt.y + rcy;
+        const dn = dirMap(0, -1);
+        const de = dirMap(1, 0);
+        const ds = dirMap(0, 1);
+        const dw = dirMap(-1, 0);
+        const exposed = {
+          n: !occupiedCells.has(`${gx + dn.wx},${gy + dn.wy}`),
+          e: !occupiedCells.has(`${gx + de.wx},${gy + de.wy}`),
+          s: !occupiedCells.has(`${gx + ds.wx},${gy + ds.wy}`),
+          w: !occupiedCells.has(`${gx + dw.wx},${gy + dw.wy}`),
+        };
 
         // CRITICAL MULTI-CELL FIX: slice exact [cell.x, cell.y] quadrant from the tile canvas!
         const cellTopTex = sliceCellTexture(colorCanvas, cell.x, cell.y, pxPerCell, true);
@@ -1427,27 +1699,31 @@ export function Board3DView({
         const cellTopMat = new THREE.MeshStandardMaterial({
           map: cellTopTex,
           bumpMap: cellBumpTex,
-          bumpScale: 0.045,
-          roughness: 0.88,
-          metalness: 0.02,
+          bumpScale: 0.055,
+          roughness: 0.84,
+          metalness: 0.03,
         });
 
-        // Lower rocky cliff cutaway slab
-        const cliff = new THREE.Mesh(
-          new THREE.BoxGeometry(CELL_SIZE - 0.04, TILE_HEIGHT - 0.06, CELL_SIZE - 0.04),
-          cliffMat,
+        // Sculpted rocky sea-cliff plunging BELOW waterline (so waves never reveal a floating gap!)
+        const cliffHeight = TILE_HEIGHT + 0.24;
+        const cliffGeo = buildSculptedCliffGeometry(
+          CELL_SIZE - 0.03,
+          cliffHeight,
+          idx * 41 + cell.x * 7 + cell.y * 13,
+          exposed,
         );
-        cliff.position.set(localX, WATER_Y + (TILE_HEIGHT - 0.06) / 2, localZ);
+        const cliff = new THREE.Mesh(cliffGeo, cliffMat);
+        cliff.position.set(localX, WATER_Y + TILE_HEIGHT - cliffHeight / 2 - 0.06, localZ);
         cliff.castShadow = true;
         cliff.receiveShadow = true;
         tileGroup.add(cliff);
 
-        // Upper mossy overhanging grass cap with exact per-cell UV slice!
+        // Overhanging beveled mossy grass cap with exact per-cell UV slice!
         const cap = new THREE.Mesh(
-          new THREE.BoxGeometry(CELL_SIZE - 0.012, 0.075, CELL_SIZE - 0.012),
+          new THREE.BoxGeometry(CELL_SIZE + 0.008, 0.088, CELL_SIZE + 0.008),
           [lipMat, lipMat, cellTopMat, lipMat, lipMat, lipMat],
         );
-        cap.position.set(localX, WATER_Y + TILE_HEIGHT - 0.037, localZ);
+        cap.position.set(localX, WATER_Y + TILE_HEIGHT - 0.044, localZ);
         cap.castShadow = true;
         cap.receiveShadow = true;
         cap.userData = {
@@ -1463,6 +1739,20 @@ export function Board3DView({
         };
         pickablesRef.current.push(cap);
         tileGroup.add(cap);
+
+        // Charming Bad North coastal boulders & overhanging mossy turf tufts on exposed sea edges!
+        const hasSnow = def.regions.some((rr) => rr.terrain === 'snow' && rr.anchorCell.x === cell.x && rr.anchorCell.y === cell.y);
+        const trim = buildCoastalEdgeTrim(
+          localX,
+          localZ,
+          CELL_SIZE,
+          topY,
+          WATER_Y,
+          idx * 53 + cell.x * 11 + cell.y * 17,
+          exposed,
+          hasSnow,
+        );
+        tileGroup.add(trim);
       }
 
       // Compute safe building slot positions FIRST so landmarks, resources & troops never overlap them!
@@ -1502,6 +1792,21 @@ export function Board3DView({
             animatedRefs.current.push({ obj: child, mode: 'flicker', baseY: child.position.y, phase: idx });
           }
         });
+        if (dec.kind === 'campfire') {
+          const glow = new THREE.PointLight(0xff9b3d, 1.4, 3.2, 1.6);
+          glow.position.set(0, 0.3, 0);
+          obj.add(glow);
+          const lx = (dec.x / 100 - b.width / 2) * CELL_SIZE;
+          const lz = (dec.y / 100 - b.height / 2) * CELL_SIZE;
+          const rad = (pt.rotation * Math.PI) / 180;
+          smokeSources.push(
+            new THREE.Vector3(
+              tileWorldCenterX + lx * Math.cos(rad) - lz * Math.sin(rad),
+              topY + 0.22,
+              tileWorldCenterZ + lx * Math.sin(rad) + lz * Math.cos(rad),
+            ),
+          );
+        }
         tileGroup.add(obj);
       }
 
@@ -1557,11 +1862,36 @@ export function Board3DView({
                 }
               });
               group.add(resObj);
-              if (re.count > 1) {
-                const badge = makePillSprite(`×${re.count}`, 'rgba(18, 15, 11, 0.88)', '#f5e6c2', '#b89452');
-                badge.scale.set(0.38, 0.14, 1);
-                badge.position.set(resPos.x + 0.18, topY + re.targetH + 0.08, resPos.z);
-                group.add(badge);
+              // Grounded contact shadow beneath every 3D resource miniature
+              const resShadow = createContactShadow(re.model === 'resource_wood' ? 0.24 : 0.2);
+              resShadow.position.set(resPos.x, topY, resPos.z);
+              group.add(resShadow);
+
+              // Gentle wind sway on pine wood resource models & subtle breathing on cattle!
+              if (re.model === 'resource_wood') {
+                animatedRefs.current.push({
+                  obj: resObj,
+                  mode: 'sway',
+                  baseY: resObj.position.y,
+                  phase: idx * 3 + ri,
+                });
+              } else if (re.model === 'resource_food') {
+                animatedRefs.current.push({
+                  obj: resObj,
+                  mode: 'breathe',
+                  baseY: resObj.position.y,
+                  phase: idx * 5 + ri,
+                  targetScale: sc,
+                });
+              } else if (re.model === 'resource_lore') {
+                const runeHalo = attachRunicAuraRing(group, 0x38bdf8, 0.24, topY + 0.045);
+                runeHalo.position.set(resPos.x, topY + 0.045, resPos.z);
+                animatedRefs.current.push({
+                  obj: runeHalo,
+                  mode: 'pulseHalo',
+                  baseY: topY + 0.045,
+                  phase: idx + ri,
+                });
               }
             });
           });
@@ -1628,8 +1958,8 @@ export function Board3DView({
           transparent: true,
           opacity: 0.72,
           emissive: 0xd4a442,
-          emissiveIntensity: 0.14,
-          roughness: 0.82,
+          emissiveIntensity: 0.06,
+          roughness: 0.88,
         });
         const gSlab = new THREE.Mesh(
           new THREE.BoxGeometry(CELL_SIZE - 0.06, 0.22, CELL_SIZE - 0.06),
@@ -1693,12 +2023,6 @@ export function Board3DView({
               resObj.scale.setScalar(sc);
               resObj.position.set(lx - center.x * sc, WATER_Y + 0.25 - box.min.y * sc, lz - center.z * sc);
               gGroup.add(resObj);
-              if (re.count > 1) {
-                const badge = makePillSprite(`×${re.count}`, 'rgba(18, 15, 11, 0.88)', '#f5e6c2', '#b89452');
-                badge.scale.set(0.36, 0.13, 1);
-                badge.position.set(lx + 0.16, WATER_Y + 0.25 + re.targetH + 0.08, lz);
-                gGroup.add(badge);
-              }
             });
           });
         }
@@ -1928,6 +2252,70 @@ export function Board3DView({
         group.add(clone);
         pickablesRef.current.push(clone);
 
+        // Soft grounded contact shadow beneath every building (keep Runestone completely original!)
+        if (b.defId !== 'runestone') {
+          const bShadow = createContactShadow(b.size === 'large' ? 0.4 : 0.31);
+          bShadow.position.set(pos.x, topY, pos.z);
+          group.add(bShadow);
+        }
+
+        // Animated fluttering clan pennant banner on civic & military structures!
+        if (b.defId === 'fortress' || b.defId === 'longhouse' || b.defId === 'defense_tower' || b.defId === 'training_camp') {
+          const flag = attachBuildingBanner(
+            group,
+            clanColor,
+            topY + (b.size === 'large' ? 0.56 : 0.44),
+            pos.x + (b.size === 'large' ? 0.14 : 0.08),
+            pos.z + 0.05,
+          );
+          animatedRefs.current.push({
+            obj: flag,
+            mode: 'bannerWave',
+            baseY: flag.position.y,
+            phase: seeded(pos.x * 3 + pos.z * 7),
+          });
+        }
+
+        // Levitating glowing runic halo rings around large mystical monuments (Runestone kept clean & original!)
+        if (b.defId === 'menhir' || b.defId === 'altar_of_kings') {
+          const haloColor = b.defId === 'altar_of_kings' ? 0xfbbf24 : 0x38bdf8;
+          const halo = attachRunicAuraRing(group, haloColor, b.size === 'large' ? 0.38 : 0.28, topY + 0.28);
+          halo.position.set(pos.x, topY + 0.28, pos.z);
+          animatedRefs.current.push({
+            obj: halo,
+            mode: 'spinHalo',
+            baseY: topY + 0.28,
+            phase: seeded(pos.x * 9 + pos.z * 5),
+          });
+        }
+
+        // Warm cozy hearth point light inside Longhouse & Forge!
+        if (b.defId === 'longhouse' || b.defId === 'forge') {
+          const hearth = new THREE.PointLight(0xffa042, 0.9, 2.2, 1.8);
+          hearth.position.set(pos.x, topY + 0.28, pos.z);
+          group.add(hearth);
+        }
+
+        // Pop-in bounce + warm construction dust puff for newly built structures!
+        const bKey = `${b.regionKey}:${b.defId}`;
+        if (!isInitialBuildings && !prevBuildingKeys.has(bKey)) {
+          animatedRefs.current.push({
+            obj: clone,
+            mode: 'popIn',
+            baseY: clone.position.y,
+            phase: 0,
+            startedAt: clockRef.current?.elapsedTime ?? 0,
+            duration: 0.48,
+            targetScale: sc,
+          });
+          particlesRef.current?.spawnBuildDust(pos.x, topY, pos.z);
+        }
+
+        // Cozy rising chimney smoke from hearth & workshop buildings!
+        if (b.defId === 'longhouse' || b.defId === 'forge' || b.defId === 'woodcutters_hut' || b.defId === 'fortress') {
+          smokeSources.push(new THREE.Vector3(pos.x, topY + (b.size === 'large' ? 0.62 : 0.46), pos.z));
+        }
+
         const ring = new THREE.Mesh(
           new THREE.RingGeometry(targetSize * 0.44, targetSize * 0.54, b.size === 'large' ? 8 : 4),
           new THREE.MeshBasicMaterial({ color: clanColor, side: THREE.DoubleSide }),
@@ -1978,18 +2366,38 @@ export function Board3DView({
           }
         });
 
-        const pill = makePillSprite(
-          `${cdef.name.split(' ')[0]!.toUpperCase()} · ${cdef.strength}`,
-          'rgba(69,10,10,0.92)',
-          '#fecaca',
-          '#f87171',
-        );
-        pill.scale.set(0.68, 0.17, 1);
-        pill.position.set(0, 0.88, 0);
+        const pill = makeCreatureBadgeSprite(cdef.name.split(' ')[0]!, cdef.strength);
+        pill.position.set(0, 0.96, 0);
 
         const creatureGroup = new THREE.Group();
         creatureGroup.add(clone);
         creatureGroup.add(pill);
+        // Grounded soft contact shadow beneath every creature!
+        const cShadow = createContactShadow(0.32);
+        creatureGroup.add(cShadow);
+        // Subtle spectral/radiant aura ring for Fallen Valkyrie & Draugr!
+        if (cr.kind === 'fallen_valkyrie' || cr.kind === 'draugr') {
+          const cAura = attachRunicAuraRing(
+            creatureGroup,
+            cr.kind === 'fallen_valkyrie' ? 0xfde047 : 0x38bdf8,
+            0.34,
+            cr.kind === 'fallen_valkyrie' ? 0.48 : 0.08,
+          );
+          animatedRefs.current.push({
+            obj: cAura,
+            mode: 'pulseHalo',
+            baseY: cAura.position.y,
+            phase: seeded(cp.x + cp.z),
+          });
+        }
+        // Subtle idle menace breathing!
+        animatedRefs.current.push({
+          obj: clone,
+          mode: 'breathe',
+          baseY: clone.position.y,
+          phase: seeded(cp.x * 5 + cp.z),
+          targetScale: sc,
+        });
         creatureGroup.userData = {
           territoryId: cr.territoryId,
           hoverInfo: {
@@ -2145,6 +2553,9 @@ export function Board3DView({
             } satisfies HoverInfo,
           };
 
+          // Grounded soft contact shadow disc beneath every warrior squad
+          squadGroup.add(createContactShadow(0.32 * scaleFactor));
+
           // Crisp clan-colored ground shield ring so players instantly tell WHICH sub-region holds their army!
           const disc = new THREE.Mesh(
             new THREE.RingGeometry(0.18 * scaleFactor, 0.28 * scaleFactor, 24),
@@ -2178,18 +2589,29 @@ export function Board3DView({
             squadGroup.add(w);
           });
 
-          if (count >= 2) {
-            const countPill = makePillSprite(`${count}`, 'rgba(14, 11, 8, 0.94)', '#ffffff', clan?.color ?? '#facc15');
-            countPill.scale.set(0.28, 0.14, 1);
-            countPill.position.set(0, 0.62 * scaleFactor + 0.08, 0);
-            squadGroup.add(countPill);
-          }
+          // ALWAYS show crystal-clear bold heraldic count shield on EVERY squad (even 1!)
+          const countShield = makeCountShieldSprite(count, clan?.color ?? '#facc15');
+          const shieldScale = count >= 4 ? 0.4 : 0.36;
+          countShield.scale.set(shieldScale, shieldScale, 1);
+          countShield.position.set(0, 0.64 * scaleFactor + 0.18, 0);
+          squadGroup.add(countShield);
+
+          // Subtle alive idle breathing on the warrior squad!
+          animatedRefs.current.push({
+            obj: squadGroup,
+            mode: 'breathe',
+            baseY: topY,
+            phase: seeded(anchorX * 7 + anchorZ * 11),
+            targetScale: 1,
+          });
 
           group.add(squadGroup);
           pickablesRef.current.push(squadGroup);
         });
       }
     });
+
+    particlesRef.current?.setSmokeSources(smokeSources);
 
     return () => {
       cancelled = true;

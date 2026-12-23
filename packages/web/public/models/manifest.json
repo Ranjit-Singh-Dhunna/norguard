@@ -63,7 +63,7 @@
     "id": "viking_warrior",
     "glb": "/models/viking_warrior.glb",
     "gltf": "/models/viking_warrior.gltf",
-    "glbBytes": 107940
+    "glbBytes": 184920
   },
   {
     "id": "combat_die",
@@ -93,36 +93,36 @@
     "id": "creature_fallen_valkyrie",
     "glb": "/models/creature_fallen_valkyrie.glb",
     "gltf": "/models/creature_fallen_valkyrie.gltf",
-    "glbBytes": 59892
+    "glbBytes": 93744
   },
   {
     "id": "resource_food",
     "glb": "/models/resource_food.glb",
     "gltf": "/models/resource_food.gltf",
-    "glbBytes": 65272
+    "glbBytes": 100800
   },
   {
     "id": "resource_wood",
     "glb": "/models/resource_wood.glb",
     "gltf": "/models/resource_wood.gltf",
-    "glbBytes": 41672
+    "glbBytes": 96064
   },
   {
     "id": "resource_lore",
     "glb": "/models/resource_lore.glb",
     "gltf": "/models/resource_lore.gltf",
-    "glbBytes": 40380
+    "glbBytes": 48144
   },
   {
     "id": "border_wall_normal",
     "glb": "/models/border_wall_normal.glb",
     "gltf": "/models/border_wall_normal.gltf",
-    "glbBytes": 15424
+    "glbBytes": 20112
   },
   {
     "id": "border_wall_rough",
     "glb": "/models/border_wall_rough.glb",
     "gltf": "/models/border_wall_rough.gltf",
-    "glbBytes": 31588
+    "glbBytes": 31520
   }
 ]

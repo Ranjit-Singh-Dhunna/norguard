@@ -85,7 +85,7 @@ export function ClanDraft({ playerNames, onComplete, onCancel, online }: ClanDra
 
   return (
     <div className="lobby-screen">
-      <div className="lobby-card" style={{ width: 'min(920px, 100%)' }}>
+      <div className="lobby-card" style={{ width: 'min(1120px, 96vw)' }}>
         {!revealedClan && (
           <div className="lobby-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <div>
@@ -134,10 +134,10 @@ export function ClanDraft({ playerNames, onComplete, onCancel, online }: ClanDra
           <div className="reveal-bar" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 16 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
               <div>
-                <strong style={{ color: 'var(--gold)', fontSize: 18 }}>
+                <strong style={{ color: '#9c6206', fontSize: 20, fontFamily: "'Space Grotesk', sans-serif" }}>
                   {activeName} chose {CLANS[revealedClan].name}
                 </strong>
-                <div style={{ fontSize: 13, color: '#e6ddc8', marginTop: 3 }}>
+                <div style={{ fontSize: 13.5, color: '#243846', fontWeight: 600, marginTop: 4 }}>
                   {CLANS[revealedClan].powerSummary}
                 </div>
               </div>
@@ -146,7 +146,7 @@ export function ClanDraft({ playerNames, onComplete, onCancel, online }: ClanDra
                   {nextLabel}
                 </button>
               ) : (
-                <span style={{ fontSize: 12, color: '#cbd5e1', fontStyle: 'italic' }}>
+                <span style={{ fontSize: 13, color: '#1c6e80', fontWeight: 700, fontStyle: 'italic' }}>
                   Waiting for {activeName}…
                 </span>
               )}
@@ -154,7 +154,7 @@ export function ClanDraft({ playerNames, onComplete, onCancel, online }: ClanDra
 
             <div style={{ display: 'flex', gap: 22, justifyContent: 'center', flexWrap: 'wrap', alignItems: 'flex-start' }}>
               <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
-                <div style={{ fontSize: 10.5, color: 'var(--gold)', textTransform: 'uppercase', letterSpacing: '0.09em', fontWeight: 700 }}>
+                <div style={{ fontSize: 11, color: '#9c6206', textTransform: 'uppercase', letterSpacing: '0.09em', fontWeight: 800 }}>
                   Starting Clan Card
                 </div>
                 {CARDS[`clan_${revealedClan}`] && (
@@ -163,7 +163,7 @@ export function ClanDraft({ playerNames, onComplete, onCancel, online }: ClanDra
               </div>
 
               <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
-                <div style={{ fontSize: 10.5, color: '#93c5fd', textTransform: 'uppercase', letterSpacing: '0.09em', fontWeight: 700 }}>
+                <div style={{ fontSize: 11, color: '#1c6e80', textTransform: 'uppercase', letterSpacing: '0.09em', fontWeight: 800 }}>
                   2 Unlockable Clan Upgrades (3 Stone each)
                 </div>
                 <div style={{ display: 'flex', gap: 14, justifyContent: 'center', flexWrap: 'wrap' }}>
