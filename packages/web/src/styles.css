@@ -2585,8 +2585,7 @@ select {
   object-fit: cover;
   object-position: center 25%;
   display: block;
-  /* Warm sunlit Nordic color grade to harmonize card art with the bright tabletop map */
-  filter: saturate(1.16) sepia(0.14) brightness(1.07) contrast(0.97);
+  filter: saturate(1.04) contrast(1.03);
 }
 
 .nc-body.hd-mode.badges-only {
@@ -3052,6 +3051,69 @@ select {
   display: grid;
   grid-template-columns: 1fr auto;
   gap: 8px;
+}
+
+.lobby-room-panel {
+  padding: 12px 14px;
+}
+
+.room-code-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: rgba(16, 12, 8, 0.58);
+  border: 1px solid rgba(166, 130, 70, 0.45);
+  border-radius: 7px;
+  padding: 8px 10px 8px 12px;
+  margin-bottom: 10px;
+}
+
+.room-code-value {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.08;
+}
+
+.room-code-label {
+  font-family: 'Cinzel', Georgia, serif;
+  font-size: 8.5px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: #b8a382;
+}
+
+.room-code-value b {
+  font-family: 'Cinzel', Georgia, serif;
+  font-size: 19px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: #f4e2bc;
+}
+
+.copy-code-btn {
+  padding: 6px 12px;
+  border-radius: 6px;
+  border: 1px solid #c9a152;
+  background: linear-gradient(180deg, #4b3824 0%, #2c2015 100%);
+  color: #fae8be;
+  font-family: 'Cinzel', Georgia, serif;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.copy-code-btn:hover {
+  border-color: #f0cb72;
+  background: linear-gradient(180deg, #5f472d 0%, #3a2b1c 100%);
+}
+
+.copy-code-btn.copied {
+  border-color: #8ab86b;
+  background: linear-gradient(180deg, #3c5930 0%, #25381d 100%);
+  color: #d9f0c8;
 }
 
 /* === Top-Left Deck Badge (swapped with Victory Points!) === */

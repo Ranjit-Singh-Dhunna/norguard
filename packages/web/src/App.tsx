@@ -3,7 +3,6 @@ import {
   type ClanId,
   type CreatureMoveEvent,
   type GameCommand,
-  type GameState,
   type PlacedTile,
   type ProjectedGameState,
   type Rotation,
@@ -12,11 +11,7 @@ import {
   BUILDINGS,
   CARDS,
   CLANS,
-  CLAN_LIST,
   TILES,
-  createGame,
-  dispatchCommand,
-  projectStateForPlayer,
 } from '@norguard/engine';
 import { BattleOverlay } from './BattleOverlay';
 import { Board3DView } from './Board3DView';
@@ -30,11 +25,6 @@ import { getModelSprite } from './modelSprites';
 
 const ModelViewer3D = lazy(() => import('./ModelViewer3D'));
 
-interface LobbyDraftPlayer {
-  name: string;
-  clanId: ClanId;
-}
-
 interface OnlineLobby {
   code: string;
   hostId: string;
@@ -47,12 +37,6 @@ interface OnlineLobby {
   } | null;
   players: Array<{ id: string; name: string; clanId: ClanId; connected: boolean }>;
 }
-
-const DEFAULT_PLAYERS: LobbyDraftPlayer[] = [
-  { name: 'Asta', clanId: 'stag' },
-  { name: 'Bjorn', clanId: 'wolf' },
-  { name: 'Freya', clanId: 'goat' },
-];
 
 const PHASE_LABELS: Record<string, string> = {
   setup: 'Setup',
@@ -103,13 +87,6 @@ type ClientCommand = GameCommand extends infer C
   : never;
 
 export function App() {
-  const [mode, setMode] = useState<'local' | 'online'>('local');
-  const [draftPlayers, setDraftPlayers] = useState<LobbyDraftPlayer[]>(DEFAULT_PLAYERS);
-  const [showClanDraft, setShowClanDraft] = useState(false);
-
-  // Local hotseat engine state
-  const [localState, setLocalState] = useState<GameState | null>(null);
-
   // Online WebSocket room state
   const wsRef = useRef<WebSocket | null>(null);
   const wsUrlRef = useRef<string>('');
@@ -142,19 +119,41 @@ export function App() {
   const [summaryStepIdx, setSummaryStepIdx] = useState(0);
   const lastSummaryYearRef = useRef<number>(0);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [copiedCode, setCopiedCode] = useState(false);
   const autoPassTriggeredRef = useRef<string | null>(null);
+
+  const copyRoomCode = (code: string) => {
+    const done = () => {
+      setCopiedCode(true);
+      window.setTimeout(() => setCopiedCode(false), 1800);
+    };
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(code).then(done).catch(() => {
+        const ta = document.createElement('textarea');
+        ta.value = code;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        done();
+      });
+    } else {
+      const ta = document.createElement('textarea');
+      ta.value = code;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+      done();
+    }
+  };
 
   const showError = (msg: string) => {
     setErrorMsg(msg);
     setTimeout(() => setErrorMsg((cur) => (cur === msg ? null : cur)), 4000);
   };
 
-  const view: ProjectedGameState | null = useMemo(() => {
-    if (mode === 'online') return onlineView;
-    if (!localState) return null;
-    const activeViewer = localState.pendingPrompt?.playerId ?? localState.currentPlayerId;
-    return projectStateForPlayer(localState, activeViewer);
-  }, [mode, onlineView, localState]);
+  const view: ProjectedGameState | null = onlineView;
 
   // Auto-open Development Market draft when it's your turn with NO playable cards!
   useEffect(() => {
@@ -215,25 +214,14 @@ export function App() {
 
   const sendCommand = (cmd: ClientCommand) => {
     if (!view) return;
-    if (mode === 'online') {
-      const myPrompt = view.pendingPrompt?.playerId === view.youId;
-      const myTurn = view.phase === 'actions' && !view.pendingPrompt && view.currentPlayerId === view.youId;
-      if (!myPrompt && !myTurn) {
-        showError('Wait for your turn: view only while another player acts.');
-        return;
-      }
-      const { playerId: _ignored, ...rest } = cmd;
-      wsRef.current?.send(JSON.stringify({ type: 'COMMAND', command: rest }));
+    const myPrompt = view.pendingPrompt?.playerId === view.youId;
+    const myTurn = view.phase === 'actions' && !view.pendingPrompt && view.currentPlayerId === view.youId;
+    if (!myPrompt && !myTurn) {
+      showError('Wait for your turn: view only while another player acts.');
       return;
     }
-    if (!localState) return;
-    try {
-      const pid = cmd.playerId ?? localState.pendingPrompt?.playerId ?? localState.currentPlayerId;
-      const full = { ...cmd, playerId: pid } as GameCommand;
-      setLocalState(dispatchCommand(localState, full));
-    } catch (e) {
-      showError(e instanceof Error ? e.message : 'Invalid action');
-    }
+    const { playerId: _ignored, ...rest } = cmd;
+    wsRef.current?.send(JSON.stringify({ type: 'COMMAND', command: rest }));
   };
 
   const connectAndSend = (payload: unknown) => {
@@ -311,25 +299,6 @@ export function App() {
     };
   };
 
-  const startLocalGameWithAssignments = (assignments: Array<{ name: string; clanId: ClanId }>) => {
-    setShowClanDraft(false);
-    setLocalState(
-      createGame(
-        assignments.map((p, i) => ({
-          id: `p${i + 1}`,
-          name: p.name.trim() || `Player ${i + 1}`,
-          clanId: p.clanId,
-        })),
-        Math.floor(Math.random() * 1000000),
-        { interactiveSetup: true },
-      ),
-    );
-  };
-
-  const startLocalGame = () => {
-    setShowClanDraft(true);
-  };
-
   const highlightSlotRegionKeys = useMemo(() => {
     const set = new Set<string>();
     const pr = view?.pendingPrompt;
@@ -374,19 +343,19 @@ export function App() {
       view &&
       ((pr && pr.playerId === view.youId) ||
         (view.phase === 'actions' && !pr && view.currentPlayerId === view.youId));
-    if (mode === 'online' && !isMyAct) {
+    if (!isMyAct) {
       // Observers do not broadcast or overwrite the active player's engagement highlight!
       return;
     }
     if (!tid) {
       setSelectedTerritoryId(null);
-      if (mode === 'online' && wsRef.current?.readyState === WebSocket.OPEN) {
+      if (wsRef.current?.readyState === WebSocket.OPEN) {
         wsRef.current.send(JSON.stringify({ type: 'ENGAGE', territoryId: null }));
       }
       return;
     }
     setSelectedTerritoryId(tid);
-    if (mode === 'online' && wsRef.current?.readyState === WebSocket.OPEN) {
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
       wsRef.current.send(JSON.stringify({ type: 'ENGAGE', territoryId: tid }));
     }
     if (!pr || pr.playerId !== view?.youId) return;
@@ -430,8 +399,8 @@ export function App() {
     }
   };
 
-  // === Mystery Face-Down Clan Card Flip Draft (Online & Local!) ===
-  if (!view && mode === 'online' && onlineLobby?.draftPhase && onlineLobby.draft && onlinePlayerId) {
+  // === Mystery Face-Down Clan Card Flip Draft (Online) ===
+  if (!view && onlineLobby?.draftPhase && onlineLobby.draft && onlinePlayerId) {
     const curIdx = onlineLobby.players.findIndex((p) => p.id === onlineLobby.draft!.currentPlayerId);
     const curPl = curIdx >= 0 ? onlineLobby.players[curIdx]! : onlineLobby.players[0]!;
     const nextPl = curIdx >= 0 && curIdx + 1 < onlineLobby.players.length ? onlineLobby.players[curIdx + 1]! : null;
@@ -456,17 +425,8 @@ export function App() {
       />
     );
   }
-  if (!view && showClanDraft) {
-    return (
-      <ClanDraft
-        playerNames={draftPlayers.map((p, i) => p.name.trim() || `Player ${i + 1}`)}
-        onComplete={startLocalGameWithAssignments}
-        onCancel={() => setShowClanDraft(false)}
-      />
-    );
-  }
 
-  // Pure aesthetic, image-free Nordic landing page
+  // Pure aesthetic, image-free Nordic landing page (Online Multiplayer)
   if (!view) {
     return (
       <div className="lobby-screen pure-nordic">
@@ -482,137 +442,88 @@ export function App() {
             <div className="lobby-sub">Uncharted Lands</div>
           </div>
 
-          <div className="mode-tabs nordic-tabs">
-            <button className={mode === 'local' ? 'active' : ''} onClick={() => setMode('local')}>
-              Local Hotseat
-            </button>
-            <button className={mode === 'online' ? 'active' : ''} onClick={() => setMode('online')}>
-              Online Room
-            </button>
-          </div>
-
-          {mode === 'local' ? (
-            <div className="lobby-section">
-              <div className="lobby-player-list">
-                {draftPlayers.map((p, idx) => (
-                  <div className="player-row nordic-row" key={idx}>
-                    <span className="clan-dot" style={{ background: CLANS[p.clanId].color }} />
-                    <input
-                      value={p.name}
-                      placeholder={`Player ${idx + 1}`}
-                      onChange={(e) => {
-                        const next = [...draftPlayers];
-                        next[idx] = { ...p, name: e.target.value };
-                        setDraftPlayers(next);
-                      }}
-                    />
-                    <button
-                      className="row-remove-btn"
-                      disabled={draftPlayers.length <= 2}
-                      title="Remove player"
-                      onClick={() => setDraftPlayers(draftPlayers.filter((_, i) => i !== idx))}
-                    >
-                      ×
-                    </button>
-                  </div>
-                ))}
+          <div className="lobby-section">
+            {connStatus === 'connecting' && (
+              <div style={{ fontSize: 12, color: 'var(--gold)', textAlign: 'center', marginBottom: 4 }}>
+                Connecting... free hosts may take ~30s to wake up.
               </div>
-              <div className="lobby-actions">
-                <button
-                  disabled={draftPlayers.length >= 5}
-                  onClick={() => {
-                    const unused = CLAN_LIST.find((c) => !draftPlayers.some((dp) => dp.clanId === c.id))?.id ?? 'raven';
-                    setDraftPlayers([...draftPlayers, { name: `Player ${draftPlayers.length + 1}`, clanId: unused }]);
-                  }}
-                >
-                  + Add Player
-                </button>
-                <button className="primary start-cta" onClick={startLocalGame}>
-                  Begin Voyage
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div className="lobby-section">
-              <label className="nordic-label">
-                Server Address
-                <input
-                  placeholder="wss://norguard-server.onrender.com"
-                  value={serverUrl}
-                  onChange={(e) => setServerUrl(e.target.value)}
-                />
-              </label>
-              {connStatus === 'connecting' && (
-                <div style={{ fontSize: 12, color: 'var(--gold)', marginTop: -4, marginBottom: 6 }}>
-                  Connecting... free hosts may take ~30s to wake up.
-                </div>
-              )}
-              {!serverUrl && connStatus === 'idle' && (
-                <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: -4, marginBottom: 6 }}>
-                  Paste your deployed WebSocket server URL (or set VITE_WS_URL).
-                </div>
-              )}
+            )}
 
-              {!onlineLobby ? (
-                <>
+            {!onlineLobby ? (
+              <>
+                <label className="nordic-label">
+                  Type Name
                   <input
-                    placeholder="Your name"
+                    placeholder="Type Name"
                     value={onlineName}
                     onChange={(e) => setOnlineName(e.target.value)}
                   />
-                  <div className="lobby-actions">
-                    <button
-                      className="primary start-cta"
-                      onClick={() => connectAndSend({ type: 'CREATE_ROOM', name: onlineName })}
-                    >
-                      Create Room
-                    </button>
-                  </div>
-                  <div className="lobby-join-row">
-                    <input
-                      placeholder="Room code"
-                      value={joinCode}
-                      onChange={(e) => setJoinCode(e.target.value)}
-                    />
-                    <button
-                      onClick={() =>
-                        connectAndSend({
-                          type: 'JOIN_ROOM',
-                          code: joinCode,
-                          name: onlineName,
-                          token: sessionStorage.getItem(`norguard_token_${joinCode.trim().toUpperCase()}`) ?? undefined,
-                        })
-                      }
-                    >
-                      Join Room
-                    </button>
-                  </div>
-                </>
-              ) : (
-                <div className="panel-card">
-                  <h3>
-                    <span>Room {onlineLobby.code}</span>
-                    <span>{onlineLobby.players.length}/5</span>
-                  </h3>
-                  {onlineLobby.players.map((p) => (
-                    <div key={p.id} className="stats-row" style={{ marginBottom: 4 }}>
-                      <b>{p.name}</b> <span style={{ opacity: 0.7 }}>· Random Clan</span> {p.connected ? '●' : '○'}
-                    </div>
-                  ))}
-                  {onlinePlayerId === onlineLobby.hostId && (
-                    <button
-                      className="primary start-cta"
-                      style={{ marginTop: 10, width: '100%' }}
-                      disabled={onlineLobby.players.length < 2}
-                      onClick={() => wsRef.current?.send(JSON.stringify({ type: 'START_GAME' }))}
-                    >
-                      Begin Match
-                    </button>
-                  )}
+                </label>
+                <div className="lobby-actions">
+                  <button
+                    className="primary start-cta"
+                    onClick={() => connectAndSend({ type: 'CREATE_ROOM', name: onlineName })}
+                  >
+                    Create Room
+                  </button>
                 </div>
-              )}
-            </div>
-          )}
+                <div className="lobby-join-row">
+                  <input
+                    placeholder="Room code"
+                    value={joinCode}
+                    onChange={(e) => setJoinCode(e.target.value)}
+                  />
+                  <button
+                    onClick={() =>
+                      connectAndSend({
+                        type: 'JOIN_ROOM',
+                        code: joinCode,
+                        name: onlineName,
+                        token: sessionStorage.getItem(`norguard_token_${joinCode.trim().toUpperCase()}`) ?? undefined,
+                      })
+                    }
+                  >
+                    Join Room
+                  </button>
+                </div>
+              </>
+            ) : (
+              <div className="panel-card lobby-room-panel">
+                <h3>
+                  <span>Lobby</span>
+                  <span>{onlineLobby.players.length}/5 Players</span>
+                </h3>
+                <div className="room-code-bar">
+                  <div className="room-code-value">
+                    <span className="room-code-label">ROOM CODE</span>
+                    <b>{onlineLobby.code}</b>
+                  </div>
+                  <button
+                    className={`copy-code-btn ${copiedCode ? 'copied' : ''}`}
+                    onClick={() => copyRoomCode(onlineLobby.code)}
+                    title="Copy room code"
+                  >
+                    {copiedCode ? '✓ Copied!' : 'Copy Code'}
+                  </button>
+                </div>
+                {onlineLobby.players.map((p) => (
+                  <div key={p.id} className="stats-row" style={{ marginBottom: 4 }}>
+                    <b>{p.name}</b> <span style={{ opacity: 0.72 }}>· Random Clan</span> {p.connected ? '●' : '○'}
+                  </div>
+                ))}
+                {onlinePlayerId === onlineLobby.hostId && (
+                  <button
+                    className="primary start-cta"
+                    style={{ marginTop: 10, width: '100%' }}
+                    disabled={onlineLobby.players.length < 2}
+                    onClick={() => wsRef.current?.send(JSON.stringify({ type: 'START_GAME' }))}
+                  >
+                    Begin Match
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
         </div>
       </div>
     );
@@ -666,16 +577,14 @@ export function App() {
 
   const activeTurnPlayer = view.players.find((p) => p.id === (prompt?.playerId ?? view.currentPlayerId)) ?? viewerPlayer;
   const activeClanColor = CLANS[activeTurnPlayer.clanId].color;
-  const effectiveSelectedTerritoryId =
-    mode === 'online' && isViewOnly
-      ? engagedPlayerId === activeTurnPlayer.id
-        ? engagedTerritoryId
-        : null
-      : selectedTerritoryId;
-  const effectiveHighlightColor =
-    mode === 'online' && isViewOnly ? activeClanColor : CLANS[viewerPlayer.clanId].color;
+  const effectiveSelectedTerritoryId = isViewOnly
+    ? engagedPlayerId === activeTurnPlayer.id
+      ? engagedTerritoryId
+      : null
+    : selectedTerritoryId;
+  const effectiveHighlightColor = isViewOnly ? activeClanColor : CLANS[viewerPlayer.clanId].color;
   // Never show floating action arrows/beacons/slots/placement ghosts to observing online players!
-  const hideActionArrows = mode === 'online' && isViewOnly;
+  const hideActionArrows = isViewOnly;
   const visibleSourceIds = hideActionArrows ? new Set<string>() : sourceTerritoryIds;
   const visibleDestIds = hideActionArrows ? new Set<string>() : destTerritoryIds;
   const visibleSlotKeys = hideActionArrows ? new Set<string>() : highlightSlotRegionKeys;
@@ -745,7 +654,7 @@ export function App() {
       <div className="hud-overlay">
         {/* Compact Top-Left Active Player Panel */}
         <aside className="hud-col left">
-          {mode === 'online' && isViewOnly ? (
+          {isViewOnly ? (
             <div className="player-corner-card compact opponent-minimal">
               <div className="meta-name" style={{ fontSize: 13.5 }}>
                 <span className="clan-dot" style={{ background: activeClanColor }} />
@@ -1077,7 +986,6 @@ export function App() {
             <button
               className="hud-icon-btn"
               onClick={() => {
-                setLocalState(null);
                 setOnlineView(null);
                 setOnlineLobby(null);
               }}
@@ -1248,10 +1156,8 @@ export function App() {
                   setSelectedTerritoryId(null);
                   setActiveCreatureMove(null);
                   setSummaryStepIdx(0);
-                  setLocalState(null);
                   setOnlineView(null);
                   setOnlineLobby(null);
-                  if (mode === 'local') setShowClanDraft(true);
                 }}
               >
                 Play Again
