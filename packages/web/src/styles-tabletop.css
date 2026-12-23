@@ -161,7 +161,10 @@ body {
 /* ==========================================================================
    1. Landing Page & Lobby (Bright Coastal Nordic Atlas!)
    ========================================================================== */
-.lobby-screen.pure-nordic,
+.lobby-screen.pure-nordic {
+  background: #2e6d8a !important;
+}
+
 .lobby-screen:not(.pure-nordic) {
   background:
     radial-gradient(ellipse 80% 55% at 18% 18%, rgba(255, 240, 198, 0.36), transparent 60%),

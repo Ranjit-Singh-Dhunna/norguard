@@ -19,6 +19,7 @@ import { BoardView, TileMiniPreview } from './BoardView';
 import { ClanDraft } from './ClanDraft';
 import { GuideModal } from './GuideModal';
 import { FameIcon, FoodIcon, StoneIcon, SwordsIcon, WoodIcon } from './Icons';
+import { LandingBackdrop3D } from './LandingBackdrop3D';
 import { NordicCard } from './NordicCard';
 import { YearSummaryModal, type CreatureReplayState } from './YearSummaryModal';
 import { getModelSprite } from './modelSprites';
@@ -92,7 +93,7 @@ export function App() {
   const wsUrlRef = useRef<string>('');
   const [serverUrl, setServerUrl] = useState<string>(getInitialServerUrl);
   const [connStatus, setConnStatus] = useState<'idle' | 'connecting' | 'connected'>('idle');
-  const [onlineName, setOnlineName] = useState('Viking');
+  const [onlineName, setOnlineName] = useState('');
   const [joinCode, setJoinCode] = useState('');
   const [onlineLobby, setOnlineLobby] = useState<OnlineLobby | null>(null);
   const [onlineView, setOnlineView] = useState<ProjectedGameState | null>(null);
@@ -426,12 +427,13 @@ export function App() {
     );
   }
 
-  // Pure aesthetic, image-free Nordic landing page (Online Multiplayer)
+  // Pure aesthetic Nordic landing page over live sunlit sea, ships & fjord backdrop!
   if (!view) {
     return (
       <div className="lobby-screen pure-nordic">
+        <LandingBackdrop3D />
         {errorMsg && <div className="error-toast">{errorMsg}</div>}
-        <div className="lobby-card pure-nordic-card">
+        <div className="lobby-card pure-nordic-card" style={{ position: 'relative', zIndex: 2 }}>
           <div className="lobby-header pure-nordic-head">
             <div className="lobby-ornament" aria-hidden="true">
               <span />
@@ -452,8 +454,8 @@ export function App() {
             {!onlineLobby ? (
               <>
                 <input
-                  aria-label="Name"
-                  placeholder="Name"
+                  aria-label="Enter Name"
+                  placeholder="Enter Name"
                   value={onlineName}
                   onChange={(e) => setOnlineName(e.target.value)}
                 />
