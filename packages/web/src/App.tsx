@@ -1,0 +1,1250 @@
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  type ClanId,
+  type CreatureMoveEvent,
+  type GameCommand,
+  type GameState,
+  type PlacedTile,
+  type ProjectedGameState,
+  type Rotation,
+} from '@norguard/shared';
+import {
+  BUILDINGS,
+  CARDS,
+  CLANS,
+  CLAN_LIST,
+  TILES,
+  createGame,
+  dispatchCommand,
+  projectStateForPlayer,
+} from '@norguard/engine';
+import { BattleOverlay } from './BattleOverlay';
+import { Board3DView } from './Board3DView';
+import { BoardView, TileMiniPreview } from './BoardView';
+import { ClanDraft } from './ClanDraft';
+import { GuideModal } from './GuideModal';
+import { FameIcon, FoodIcon, StoneIcon, WoodIcon } from './Icons';
+import { NordicCard } from './NordicCard';
+import { YearSummaryModal, type CreatureReplayState } from './YearSummaryModal';
+import { getModelSprite } from './modelSprites';
+
+const ModelViewer3D = lazy(() => import('./ModelViewer3D'));
+
+interface LobbyDraftPlayer {
+  name: string;
+  clanId: ClanId;
+}
+
+interface OnlineLobby {
+  code: string;
+  hostId: string;
+  started: boolean;
+  draftPhase?: boolean;
+  draft?: {
+    totalCards: number;
+    picks: Record<number, { playerId: string; name: string; clanId: ClanId }>;
+    currentPlayerId: string | null;
+  } | null;
+  players: Array<{ id: string; name: string; clanId: ClanId; connected: boolean }>;
+}
+
+const DEFAULT_PLAYERS: LobbyDraftPlayer[] = [
+  { name: 'Asta', clanId: 'stag' },
+  { name: 'Bjorn', clanId: 'wolf' },
+  { name: 'Freya', clanId: 'goat' },
+];
+
+const PHASE_LABELS: Record<string, string> = {
+  setup: 'Setup',
+  start_of_year: 'Start',
+  actions: 'Actions',
+  harvest: 'Harvest',
+  winter: 'Winter',
+  creatures: 'Creatures',
+  end_of_year: 'End',
+  game_over: 'Game Over',
+};
+
+const ROTATIONS: Rotation[] = [0, 90, 180, 270];
+
+type ClientCommand = GameCommand extends infer C
+  ? C extends GameCommand
+    ? Omit<C, 'playerId'> & { playerId?: string }
+    : never
+  : never;
+
+export function App() {
+  const [mode, setMode] = useState<'local' | 'online'>('local');
+  const [draftPlayers, setDraftPlayers] = useState<LobbyDraftPlayer[]>(DEFAULT_PLAYERS);
+  const [showClanDraft, setShowClanDraft] = useState(false);
+
+  // Local hotseat engine state
+  const [localState, setLocalState] = useState<GameState | null>(null);
+
+  // Online WebSocket room state
+  const wsRef = useRef<WebSocket | null>(null);
+  const [serverUrl, setServerUrl] = useState('ws://localhost:4000');
+  const [onlineName, setOnlineName] = useState('Viking');
+  const [joinCode, setJoinCode] = useState('');
+  const [onlineLobby, setOnlineLobby] = useState<OnlineLobby | null>(null);
+  const [onlineView, setOnlineView] = useState<ProjectedGameState | null>(null);
+  const [onlinePlayerId, setOnlinePlayerId] = useState<string | null>(null);
+  const [engagedTerritoryId, setEngagedTerritoryId] = useState<string | null>(null);
+  const [engagedPlayerId, setEngagedPlayerId] = useState<string | null>(null);
+
+  // UI selection states
+  const [selectedTerritoryId, setSelectedTerritoryId] = useState<string | null>(null);
+  const [selectedBuildRegionKey, setSelectedBuildRegionKey] = useState<string | null>(null);
+  const [dismissedSummaryYear, setDismissedSummaryYear] = useState<number>(0);
+  const [moveFromId, setMoveFromId] = useState<string | null>(null);
+  const [moveCount, setMoveCount] = useState(1);
+  const [exploreRotation, setExploreRotation] = useState<Rotation>(0);
+  const [combatFood, setCombatFood] = useState(0);
+  const [boardMode, setBoardMode] = useState<'3d' | '2d'>('3d');
+  const [showModels, setShowModels] = useState(false);
+  const [showGuide, setShowGuide] = useState(false);
+  const [draftMinimized, setDraftMinimized] = useState(false);
+  const [showLog, setShowLog] = useState(true);
+  const [showUpgradePicker, setShowUpgradePicker] = useState(false);
+  const [stoneMode, setStoneMode] = useState<'none' | 'replace' | 'cull'>('none');
+  const [activeCreatureMove, setActiveCreatureMove] = useState<CreatureMoveEvent | null>(null);
+  const [summaryStepIdx, setSummaryStepIdx] = useState(0);
+  const lastSummaryYearRef = useRef<number>(0);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const autoPassTriggeredRef = useRef<string | null>(null);
+
+  const showError = (msg: string) => {
+    setErrorMsg(msg);
+    setTimeout(() => setErrorMsg((cur) => (cur === msg ? null : cur)), 4000);
+  };
+
+  const view: ProjectedGameState | null = useMemo(() => {
+    if (mode === 'online') return onlineView;
+    if (!localState) return null;
+    const activeViewer = localState.pendingPrompt?.playerId ?? localState.currentPlayerId;
+    return projectStateForPlayer(localState, activeViewer);
+  }, [mode, onlineView, localState]);
+
+  // Auto-open Development Market draft when it's your turn with NO playable cards!
+  useEffect(() => {
+    if (!view) {
+      autoPassTriggeredRef.current = null;
+      return;
+    }
+    const pr = view.pendingPrompt;
+    const turnActive = view.phase === 'actions' && !pr && view.currentPlayerId === view.youId;
+    if (!turnActive || view.yourHand.length > 0) {
+      autoPassTriggeredRef.current = null;
+      return;
+    }
+    const key = `${view.year}-${view.youId}-0`;
+    if (autoPassTriggeredRef.current === key) return;
+    autoPassTriggeredRef.current = key;
+    const timer = window.setTimeout(() => {
+      sendCommand({ type: 'PASS' });
+    }, 260);
+    return () => window.clearTimeout(timer);
+  }, [view]);
+
+  // Auto-select source territory on Move if there is only 1 valid source!
+  useEffect(() => {
+    const pr = view?.pendingPrompt;
+    if (pr?.type === 'CHOOSE_BUILD') {
+      if (pr.validOptions.length === 1) {
+        setSelectedBuildRegionKey(pr.validOptions[0]!.regionKey);
+      } else if (!selectedBuildRegionKey || !pr.validOptions.some((o) => o.regionKey === selectedBuildRegionKey)) {
+        setSelectedBuildRegionKey(null);
+      }
+    } else {
+      setSelectedBuildRegionKey(null);
+    }
+    if (pr?.type === 'COMBAT_FOOD') {
+      setCombatFood(0);
+    }
+    if (pr?.type === 'CHOOSE_MOVE') {
+      const uniqueSources = [...new Set(pr.validPairs.map((p) => p.fromId))];
+      if (uniqueSources.length === 1) {
+        const only = uniqueSources[0]!;
+        setMoveFromId(only);
+        setMoveCount(1);
+      } else if (!moveFromId || !uniqueSources.includes(moveFromId)) {
+        setMoveFromId(null);
+        setMoveCount(1);
+      }
+    } else {
+      setMoveFromId(null);
+    }
+    if (pr?.type === 'PLACE_TILE' || pr?.type === 'SETUP_PLACE_TILE') {
+      const availableRots = ROTATIONS.filter((r) => pr.validPlacements.some((vp) => vp.rotation === r));
+      if (availableRots.length > 0 && !availableRots.includes(exploreRotation)) {
+        setExploreRotation(availableRots[0]!);
+      }
+    }
+  }, [view?.pendingPrompt]);
+
+  const sendCommand = (cmd: ClientCommand) => {
+    if (!view) return;
+    if (mode === 'online') {
+      const myPrompt = view.pendingPrompt?.playerId === view.youId;
+      const myTurn = view.phase === 'actions' && !view.pendingPrompt && view.currentPlayerId === view.youId;
+      if (!myPrompt && !myTurn) {
+        showError('Wait for your turn: view only while another player acts.');
+        return;
+      }
+      const { playerId: _ignored, ...rest } = cmd;
+      wsRef.current?.send(JSON.stringify({ type: 'COMMAND', command: rest }));
+      return;
+    }
+    if (!localState) return;
+    try {
+      const pid = cmd.playerId ?? localState.pendingPrompt?.playerId ?? localState.currentPlayerId;
+      const full = { ...cmd, playerId: pid } as GameCommand;
+      setLocalState(dispatchCommand(localState, full));
+    } catch (e) {
+      showError(e instanceof Error ? e.message : 'Invalid action');
+    }
+  };
+
+  const connectAndSend = (payload: unknown) => {
+    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify(payload));
+      return;
+    }
+    const ws = new WebSocket(serverUrl);
+    wsRef.current = ws;
+    ws.onopen = () => ws.send(JSON.stringify(payload));
+    ws.onmessage = (ev) => {
+      const msg = JSON.parse(String(ev.data));
+      if (msg.type === 'JOINED') {
+        setOnlinePlayerId(msg.playerId);
+        // sessionStorage is per-tab so two tabs on localhost can join as distinct players!
+        sessionStorage.setItem(`norguard_token_${msg.code}`, msg.token);
+      } else if (msg.type === 'LOBBY') {
+        setOnlineLobby(msg.lobby);
+      } else if (msg.type === 'STATE') {
+        setOnlineLobby(msg.lobby);
+        setOnlineView(msg.state);
+      } else if (msg.type === 'ENGAGE') {
+        setEngagedPlayerId(msg.playerId ?? null);
+        setEngagedTerritoryId(msg.territoryId ?? null);
+      } else if (msg.type === 'ERROR') {
+        showError(msg.message);
+      }
+    };
+    ws.onerror = () => showError('Could not connect to multiplayer server.');
+  };
+
+  const startLocalGameWithAssignments = (assignments: Array<{ name: string; clanId: ClanId }>) => {
+    setShowClanDraft(false);
+    setLocalState(
+      createGame(
+        assignments.map((p, i) => ({
+          id: `p${i + 1}`,
+          name: p.name.trim() || `Player ${i + 1}`,
+          clanId: p.clanId,
+        })),
+        Math.floor(Math.random() * 1000000),
+        { interactiveSetup: true },
+      ),
+    );
+  };
+
+  const startLocalGame = () => {
+    setShowClanDraft(true);
+  };
+
+  const highlightSlotRegionKeys = useMemo(() => {
+    const set = new Set<string>();
+    const pr = view?.pendingPrompt;
+    if (pr?.type === 'CHOOSE_BUILD') {
+      if (selectedBuildRegionKey) set.add(selectedBuildRegionKey);
+      else pr.validOptions.forEach((o) => set.add(o.regionKey));
+    }
+    return set;
+  }, [view?.pendingPrompt, selectedBuildRegionKey]);
+
+  const { sourceTerritoryIds, destTerritoryIds } = useMemo(() => {
+    const src = new Set<string>();
+    const dst = new Set<string>();
+    const pr = view?.pendingPrompt;
+    if (!pr) return { sourceTerritoryIds: src, destTerritoryIds: dst };
+
+    if (
+      pr.type === 'SETUP_PLACE_UNITS' ||
+      pr.type === 'CHOOSE_RECRUIT' ||
+      pr.type === 'RESPAWN_UNITS' ||
+      pr.type === 'CREATURE_TARGET' ||
+      pr.type === 'CHOOSE_RETREAT'
+    ) {
+      pr.validTerritoryIds.forEach((id) => dst.add(id));
+    } else if (pr.type === 'CHOOSE_BUILD') {
+      // Yellow slot beacons only: never emit blue territory pointers while building!
+      void dst;
+    } else if (pr.type === 'CHOOSE_MOVE') {
+      if (moveFromId) {
+        src.add(moveFromId);
+        pr.validPairs.filter((p) => p.fromId === moveFromId).forEach((p) => dst.add(p.toId));
+      } else {
+        pr.validPairs.forEach((p) => src.add(p.fromId));
+      }
+    }
+    return { sourceTerritoryIds: src, destTerritoryIds: dst };
+  }, [view?.pendingPrompt, moveFromId]);
+
+  const handleBoardTerritoryClick = (tid: string) => {
+    const pr = view?.pendingPrompt;
+    const isMyAct =
+      view &&
+      ((pr && pr.playerId === view.youId) ||
+        (view.phase === 'actions' && !pr && view.currentPlayerId === view.youId));
+    if (mode === 'online' && !isMyAct) {
+      // Observers do not broadcast or overwrite the active player's engagement highlight!
+      return;
+    }
+    if (!tid) {
+      setSelectedTerritoryId(null);
+      if (mode === 'online' && wsRef.current?.readyState === WebSocket.OPEN) {
+        wsRef.current.send(JSON.stringify({ type: 'ENGAGE', territoryId: null }));
+      }
+      return;
+    }
+    setSelectedTerritoryId(tid);
+    if (mode === 'online' && wsRef.current?.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({ type: 'ENGAGE', territoryId: tid }));
+    }
+    if (!pr || pr.playerId !== view?.youId) return;
+
+    if (pr.type === 'SETUP_PLACE_UNITS' && pr.validTerritoryIds.includes(tid)) {
+      sendCommand({ type: 'SETUP_PLACE_UNITS', territoryId: tid });
+    } else if (pr.type === 'CHOOSE_RECRUIT' && pr.validTerritoryIds.includes(tid)) {
+      sendCommand({ type: 'RECRUIT', territoryId: tid });
+    } else if (pr.type === 'RESPAWN_UNITS' && pr.validTerritoryIds.includes(tid)) {
+      sendCommand({ type: 'RESPAWN_UNITS', territoryId: tid });
+    } else if (pr.type === 'CREATURE_TARGET' && pr.validTerritoryIds.includes(tid)) {
+      sendCommand({ type: 'CREATURE_TARGET', territoryId: tid });
+    } else if (pr.type === 'CHOOSE_RETREAT' && pr.validTerritoryIds.includes(tid)) {
+      sendCommand({ type: 'CHOOSE_RETREAT', territoryId: tid });
+    } else if (pr.type === 'CHOOSE_MOVE') {
+      if (!moveFromId) {
+        const match = pr.validPairs.find((p) => p.fromId === tid);
+        if (match) {
+          setMoveFromId(tid);
+          setMoveCount(1);
+        }
+      } else {
+        const pair = pr.validPairs.find((p) => p.fromId === moveFromId && p.toId === tid);
+        if (pair) {
+          sendCommand({ type: 'MOVE', fromId: moveFromId, toId: tid, count: Math.max(1, Math.min(pair.maxUnits, moveCount)) });
+          setMoveFromId(null);
+          setMoveCount(1);
+        } else if (pr.validPairs.some((p) => p.fromId === tid)) {
+          setMoveFromId(tid);
+          setMoveCount(1);
+        }
+      }
+    }
+  };
+
+  const handleSelectPlacement = (placement: PlacedTile) => {
+    if (view?.pendingPrompt?.type === 'SETUP_PLACE_TILE') {
+      sendCommand({ type: 'SETUP_PLACE_TILE', placement });
+    } else {
+      sendCommand({ type: 'PLACE_TILE', placement });
+    }
+  };
+
+  // === Mystery Face-Down Clan Card Flip Draft (Online & Local!) ===
+  if (!view && mode === 'online' && onlineLobby?.draftPhase && onlineLobby.draft && onlinePlayerId) {
+    const curIdx = onlineLobby.players.findIndex((p) => p.id === onlineLobby.draft!.currentPlayerId);
+    const curPl = curIdx >= 0 ? onlineLobby.players[curIdx]! : onlineLobby.players[0]!;
+    const nextPl = curIdx >= 0 && curIdx + 1 < onlineLobby.players.length ? onlineLobby.players[curIdx + 1]! : null;
+    return (
+      <ClanDraft
+        playerNames={onlineLobby.players.map((p) => p.name)}
+        onComplete={() => {}}
+        onCancel={() => {
+          setOnlineLobby(null);
+          setOnlinePlayerId(null);
+        }}
+        online={{
+          totalCards: onlineLobby.draft.totalCards,
+          picks: onlineLobby.draft.picks,
+          currentPlayerId: onlineLobby.draft.currentPlayerId,
+          youId: onlinePlayerId,
+          currentPlayerName: curPl.name,
+          nextPlayerName: nextPl?.name ?? null,
+          onPick: (deckIndex) => wsRef.current?.send(JSON.stringify({ type: 'PICK_CLAN', deckIndex })),
+          onNext: () => wsRef.current?.send(JSON.stringify({ type: 'DRAFT_DONE' })),
+        }}
+      />
+    );
+  }
+  if (!view && showClanDraft) {
+    return (
+      <ClanDraft
+        playerNames={draftPlayers.map((p, i) => p.name.trim() || `Player ${i + 1}`)}
+        onComplete={startLocalGameWithAssignments}
+        onCancel={() => setShowClanDraft(false)}
+      />
+    );
+  }
+
+  // Pure aesthetic, image-free Nordic landing page
+  if (!view) {
+    return (
+      <div className="lobby-screen pure-nordic">
+        {errorMsg && <div className="error-toast">{errorMsg}</div>}
+        <div className="lobby-card pure-nordic-card">
+          <div className="lobby-header pure-nordic-head">
+            <div className="lobby-ornament" aria-hidden="true">
+              <span />
+              <i>ᛟ</i>
+              <span />
+            </div>
+            <h1>Norguard</h1>
+            <div className="lobby-sub">Uncharted Lands</div>
+          </div>
+
+          <div className="mode-tabs nordic-tabs">
+            <button className={mode === 'local' ? 'active' : ''} onClick={() => setMode('local')}>
+              Local Hotseat
+            </button>
+            <button className={mode === 'online' ? 'active' : ''} onClick={() => setMode('online')}>
+              Online Room
+            </button>
+          </div>
+
+          {mode === 'local' ? (
+            <div className="lobby-section">
+              <div className="lobby-player-list">
+                {draftPlayers.map((p, idx) => (
+                  <div className="player-row nordic-row" key={idx}>
+                    <span className="clan-dot" style={{ background: CLANS[p.clanId].color }} />
+                    <input
+                      value={p.name}
+                      placeholder={`Player ${idx + 1}`}
+                      onChange={(e) => {
+                        const next = [...draftPlayers];
+                        next[idx] = { ...p, name: e.target.value };
+                        setDraftPlayers(next);
+                      }}
+                    />
+                    <button
+                      className="row-remove-btn"
+                      disabled={draftPlayers.length <= 2}
+                      title="Remove player"
+                      onClick={() => setDraftPlayers(draftPlayers.filter((_, i) => i !== idx))}
+                    >
+                      ×
+                    </button>
+                  </div>
+                ))}
+              </div>
+              <div className="lobby-actions">
+                <button
+                  disabled={draftPlayers.length >= 5}
+                  onClick={() => {
+                    const unused = CLAN_LIST.find((c) => !draftPlayers.some((dp) => dp.clanId === c.id))?.id ?? 'raven';
+                    setDraftPlayers([...draftPlayers, { name: `Player ${draftPlayers.length + 1}`, clanId: unused }]);
+                  }}
+                >
+                  + Add Player
+                </button>
+                <button className="primary start-cta" onClick={startLocalGame}>
+                  Begin Voyage
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="lobby-section">
+              <label className="nordic-label">
+                Server Address
+                <input
+                  value={serverUrl}
+                  onChange={(e) => setServerUrl(e.target.value)}
+                />
+              </label>
+
+              {!onlineLobby ? (
+                <>
+                  <input
+                    placeholder="Your name"
+                    value={onlineName}
+                    onChange={(e) => setOnlineName(e.target.value)}
+                  />
+                  <div className="lobby-actions">
+                    <button
+                      className="primary start-cta"
+                      onClick={() => connectAndSend({ type: 'CREATE_ROOM', name: onlineName })}
+                    >
+                      Create Room
+                    </button>
+                  </div>
+                  <div className="lobby-join-row">
+                    <input
+                      placeholder="Room code"
+                      value={joinCode}
+                      onChange={(e) => setJoinCode(e.target.value)}
+                    />
+                    <button
+                      onClick={() =>
+                        connectAndSend({
+                          type: 'JOIN_ROOM',
+                          code: joinCode,
+                          name: onlineName,
+                          token: sessionStorage.getItem(`norguard_token_${joinCode.trim().toUpperCase()}`) ?? undefined,
+                        })
+                      }
+                    >
+                      Join Room
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <div className="panel-card">
+                  <h3>
+                    <span>Room {onlineLobby.code}</span>
+                    <span>{onlineLobby.players.length}/5</span>
+                  </h3>
+                  {onlineLobby.players.map((p) => (
+                    <div key={p.id} className="stats-row" style={{ marginBottom: 4 }}>
+                      <b>{p.name}</b> <span style={{ opacity: 0.7 }}>· Random Clan</span> {p.connected ? '●' : '○'}
+                    </div>
+                  ))}
+                  {onlinePlayerId === onlineLobby.hostId && (
+                    <button
+                      className="primary start-cta"
+                      style={{ marginTop: 10, width: '100%' }}
+                      disabled={onlineLobby.players.length < 2}
+                      onClick={() => wsRef.current?.send(JSON.stringify({ type: 'START_GAME' }))}
+                    >
+                      Begin Match
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  const viewerPlayer = view.players.find((p) => p.id === view.youId)!;
+  const prompt = view.pendingPrompt;
+  const isMyPrompt = prompt?.playerId === view.youId;
+  const isMyTurn = view.phase === 'actions' && !prompt && view.currentPlayerId === view.youId;
+  const activePlayerName =
+    view.players.find((p) => p.id === (prompt?.playerId ?? view.currentPlayerId))?.name ?? 'Player';
+  const isViewOnly = !isMyTurn && !isMyPrompt;
+  const summaryOpen = Boolean(
+    view.lastYearSummary &&
+      view.lastYearSummary.year > dismissedSummaryYear &&
+      view.phase !== 'game_over',
+  );
+  // Reset summary step index cleanly without extra setState-in-render!
+  const activeSummaryYear = view.lastYearSummary?.year ?? 0;
+  const effectiveSummaryStepIdx =
+    activeSummaryYear !== lastSummaryYearRef.current ? 0 : summaryStepIdx;
+  if (activeSummaryYear !== lastSummaryYearRef.current) {
+    lastSummaryYearRef.current = activeSummaryYear;
+  }
+  // Compute creatureReplay SYNCHRONOUSLY on Frame 0 so ZERO creatures ever teleport before animating!
+  const creatureReplay: CreatureReplayState | null = (() => {
+    if (!summaryOpen || !view.lastYearSummary) return null;
+    const events = view.lastYearSummary.creatureMoveEvents ?? [];
+    if (events.length === 0) return null;
+    const preCreatureSteps = view.lastYearSummary.players.length * 2;
+    const activeIndex =
+      effectiveSummaryStepIdx < preCreatureSteps ? -1 : effectiveSummaryStepIdx - preCreatureSteps;
+    return { events, activeIndex };
+  })();
+  const moveSources =
+    prompt?.type === 'CHOOSE_MOVE'
+      ? [...new Set(prompt.validPairs.map((p) => p.fromId))]
+      : [];
+  const moveDestinations =
+    prompt?.type === 'CHOOSE_MOVE' && moveFromId
+      ? prompt.validPairs.filter((p) => p.fromId === moveFromId)
+      : [];
+
+  const toggleFullscreen = () => {
+    if (document.fullscreenElement) {
+      void document.exitFullscreen();
+    } else {
+      void document.documentElement.requestFullscreen?.();
+    }
+  };
+
+  const activeTurnPlayer = view.players.find((p) => p.id === (prompt?.playerId ?? view.currentPlayerId)) ?? viewerPlayer;
+  const activeClanColor = CLANS[activeTurnPlayer.clanId].color;
+  const effectiveSelectedTerritoryId =
+    mode === 'online' && isViewOnly
+      ? engagedPlayerId === activeTurnPlayer.id
+        ? engagedTerritoryId
+        : null
+      : selectedTerritoryId;
+  const effectiveHighlightColor =
+    mode === 'online' && isViewOnly ? activeClanColor : CLANS[viewerPlayer.clanId].color;
+  // Never show floating action arrows/beacons/slots/placement ghosts to observing online players!
+  const hideActionArrows = mode === 'online' && isViewOnly;
+  const visibleSourceIds = hideActionArrows ? new Set<string>() : sourceTerritoryIds;
+  const visibleDestIds = hideActionArrows ? new Set<string>() : destTerritoryIds;
+  const visibleSlotKeys = hideActionArrows ? new Set<string>() : highlightSlotRegionKeys;
+  const visibleExplorePlacements =
+    !hideActionArrows && isMyPrompt && (prompt?.type === 'PLACE_TILE' || prompt?.type === 'SETUP_PLACE_TILE')
+      ? prompt.validPlacements
+      : null;
+
+  return (
+    <div className="app-shell fullscreen-world">
+      {errorMsg && <div className="error-toast">{errorMsg}</div>}
+      {showGuide && <GuideModal onClose={() => setShowGuide(false)} />}
+      {showModels && (
+        <Suspense fallback={<div className="modal-backdrop">Loading 3D Viewer…</div>}>
+          <ModelViewer3D onClose={() => setShowModels(false)} />
+        </Suspense>
+      )}
+
+      {/* Full-viewport live 3D world canvas (fills 100vw x 100vh with zero frame!) */}
+      <div className="world-canvas-layer">
+        {boardMode === '3d' ? (
+          <Board3DView
+            state={view}
+            sourceTerritoryIds={visibleSourceIds}
+            destTerritoryIds={visibleDestIds}
+            selectedTerritoryId={effectiveSelectedTerritoryId}
+            highlightColor={effectiveHighlightColor}
+            highlightSlotRegionKeys={visibleSlotKeys}
+            explorePlacements={visibleExplorePlacements}
+            exploreRotation={exploreRotation}
+            activeCreatureMove={activeCreatureMove}
+            creatureReplay={creatureReplay}
+            onSelectTerritory={handleBoardTerritoryClick}
+            onSelectRotation={(rot) => setExploreRotation(rot)}
+            onSelectSlot={(rk) => {
+              if (prompt?.type === 'CHOOSE_BUILD' && prompt.validOptions.some((o) => o.regionKey === rk)) {
+                setSelectedBuildRegionKey(rk);
+              }
+            }}
+            onSelectPlacement={handleSelectPlacement}
+            onSwitchTo2D={() => setBoardMode('2d')}
+          />
+        ) : (
+          <div style={{ position: 'relative', width: '100%', height: '100%' }}>
+            <button
+              className="primary"
+              style={{ position: 'absolute', top: 10, right: 12, zIndex: 20 }}
+              onClick={() => setBoardMode('3d')}
+            >
+              Switch to 3D Diorama
+            </button>
+            <BoardView
+              state={view}
+              sourceTerritoryIds={visibleSourceIds}
+              destTerritoryIds={visibleDestIds}
+              selectedTerritoryId={effectiveSelectedTerritoryId}
+              explorePlacements={visibleExplorePlacements}
+              exploreRotation={exploreRotation}
+              onSelectTerritory={handleBoardTerritoryClick}
+              onSelectPlacement={handleSelectPlacement}
+            />
+          </div>
+        )}
+      </div>
+
+      {/* Floating translucent HUD layer: zero solid sidebars! */}
+      <div className="hud-overlay">
+        {/* Compact Top-Left Active Player Panel */}
+        <aside className="hud-col left">
+          {mode === 'online' && isViewOnly ? (
+            <div className="player-corner-card compact opponent-minimal">
+              <div className="meta-name" style={{ fontSize: 13.5 }}>
+                <span className="clan-dot" style={{ background: activeClanColor }} />
+                {activeTurnPlayer.name} playing
+              </div>
+              <div className="meta-clan" style={{ color: CLANS[activeTurnPlayer.clanId].accent }}>
+                {CLANS[activeTurnPlayer.clanId].name}
+              </div>
+            </div>
+          ) : (
+          <div className={`player-corner-card compact ${isViewOnly ? 'view-only' : ''}`}>
+            <div className="compact-header-row">
+              <div>
+                <div className="meta-name" style={{ fontSize: 13 }}>
+                  <span className="clan-dot" style={{ background: CLANS[viewerPlayer.clanId].color }} />
+                  {viewerPlayer.name}
+                </div>
+                <div className="meta-clan" style={{ color: CLANS[viewerPlayer.clanId].accent }}>
+                  {CLANS[viewerPlayer.clanId].name}
+                </div>
+              </div>
+              <div className="corner-deck-badge" title="Cards in Draw Pile and Discard Pile">
+                D <b>{view.yourDrawPileCount}</b> · X <b>{view.yourDiscardPile.length}</b>
+              </div>
+            </div>
+
+            {isViewOnly && (
+              <div className="view-only-banner">
+                {activePlayerName} playing · View Only
+              </div>
+            )}
+
+            <div className="corner-res-row compact">
+              <span className="res-chip" title="Food"><FoodIcon size={13} /> <b>{viewerPlayer.resources.food}</b></span>
+              <span className="res-chip" title="Wood"><WoodIcon size={13} /> <b>{viewerPlayer.resources.wood}</b></span>
+              <span className="res-chip" title="Stone"><StoneIcon size={13} /> <b>{viewerPlayer.resources.lore}</b></span>
+              <span className="res-chip" title="Fame"><FameIcon size={12} /> <b>{viewerPlayer.fame}</b></span>
+              <span className="res-chip" title="Troops on map">⚔ <b>{viewerPlayer.unitsOnMap}</b></span>
+            </div>
+
+            <div className="meta-stone-actions">
+              <button
+                disabled={!isMyTurn || summaryOpen || viewerPlayer.resources.lore < 1 || view.yourHand.length === 0}
+                className={stoneMode === 'replace' ? 'active' : ''}
+                title="Spend 1 Stone: discard 1 card from hand & draw 1"
+                onClick={() => setStoneMode((m) => (m === 'replace' ? 'none' : 'replace'))}
+              >
+                1<StoneIcon size={10} /> Swap
+              </button>
+              <button
+                disabled={!isMyTurn || summaryOpen || viewerPlayer.resources.lore < 2 || view.yourHand.every((c) => c === 'unrest')}
+                className={stoneMode === 'cull' ? 'active' : ''}
+                title="Spend 2 Stone: permanently remove 1 non-Unrest card & draw 1"
+                onClick={() => setStoneMode((m) => (m === 'cull' ? 'none' : 'cull'))}
+              >
+                2<StoneIcon size={10} /> Cull
+              </button>
+              <button
+                disabled={!isMyTurn || summaryOpen || viewerPlayer.resources.lore < 3}
+                title={
+                  (view.yourClanUpgradesLeft?.length ?? 0) > 0
+                    ? `Spend 3 Stone: choose 1 of ${view.yourClanUpgradesLeft!.length} exclusive Clan Upgrade card(s)`
+                    : 'Spend 3 Stone: add 1 Development card into hand'
+                }
+                onClick={() => {
+                  setStoneMode('none');
+                  if ((view.yourClanUpgradesLeft?.length ?? 0) > 0) {
+                    setShowUpgradePicker(true);
+                  } else {
+                    sendCommand({ type: 'STONE_UPGRADE' });
+                  }
+                }}
+              >
+                3<StoneIcon size={10} /> +Card
+              </button>
+            </div>
+            {stoneMode !== 'none' && (
+              <div className="meta-stone-hint">
+                Click a card to {stoneMode === 'replace' ? 'swap (1S)' : 'cull (2S)'}
+              </div>
+            )}
+
+            <button
+              className="primary pass-btn"
+              disabled={!isMyTurn || summaryOpen}
+              onClick={() => {
+                setStoneMode('none');
+                sendCommand({ type: 'PASS' });
+              }}
+            >
+              Discard All and Pick
+            </button>
+
+            {prompt &&
+              prompt.type !== 'COMBAT_FOOD' &&
+              prompt.type !== 'CHOOSE_DIE_FACE' &&
+              prompt.type !== 'CHOOSE_RETREAT' &&
+              prompt.type !== 'BATTLE_RESULT' &&
+              prompt.type !== 'DRAFT_DEVELOPMENT' &&
+              !(prompt.type === 'CHOOSE_BUILD' && !selectedBuildRegionKey) && (
+              <div className="action-merged-section">
+                <div className="action-merged-title">
+                  Action: {view.players.find((p) => p.id === prompt.playerId)?.name}
+                </div>
+
+                {prompt.type === 'CHOOSE_WILD' && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                    <div style={{ fontSize: 12 }}>Feast (Wild): choose one action:</div>
+                    {(
+                      [
+                        ['explore', 'Explore 1 tile'],
+                        ['recruit', 'Recruit 2 units'],
+                        ['move', 'Move 1'],
+                        ['build', 'Build 1 structure'],
+                        ['food', 'Gain +2 Food'],
+                      ] as const
+                    ).map(([choice, label]) => (
+                      <button
+                        key={choice}
+                        onClick={() => sendCommand({ type: 'CHOOSE_WILD', choice })}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {(prompt.type === 'PLACE_TILE' || prompt.type === 'SETUP_PLACE_TILE') && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+                    <div style={{ fontSize: 12 }}>
+                      {prompt.type === 'SETUP_PLACE_TILE'
+                        ? 'place your starting tile'
+                        : 'Choose where and how to place'}
+                    </div>
+                    <TileMiniPreview tileId={prompt.tileId} rotation={exploreRotation} />
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 5 }}>
+                      {ROTATIONS.map((rot, ri) => {
+                        const cnt = prompt.validPlacements.filter((vp) => vp.rotation === rot).length;
+                        return (
+                          <button
+                            key={rot}
+                            disabled={cnt === 0}
+                            className={exploreRotation === rot ? 'primary' : ''}
+                            style={{ padding: '6px 0', fontSize: 13, fontWeight: 700 }}
+                            onClick={() => setExploreRotation(rot)}
+                          >
+                            {ri + 1}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {prompt.type === 'SETUP_PLACE_UNITS' && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                    <div style={{ fontSize: 12 }}>
+                      <b>Setup</b>: deploy your <b>{prompt.amount}</b> starting warriors:
+                    </div>
+                    {prompt.validTerritoryIds.map((tid) => (
+                      <button
+                        key={tid}
+                        style={{ textAlign: 'left', fontSize: 12 }}
+                        onClick={() => sendCommand({ type: 'SETUP_PLACE_UNITS', territoryId: tid })}
+                      >
+                        Deploy in <b>{view.territories[tid]?.name}</b>
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {prompt.type === 'CHOOSE_RECRUIT' && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    <div style={{ fontSize: 12 }}>
+                      <b>Recruit</b> ({prompt.amount} left): choose a highlighted territory on the board.
+                    </div>
+                    <button onClick={() => sendCommand({ type: 'SKIP_ACTION' })}>Done Recruiting</button>
+                  </div>
+                )}
+
+                {prompt.type === 'CHOOSE_MOVE' && (() => {
+                  const maxMoveUnits = moveFromId
+                    ? Math.max(1, ...moveDestinations.map((p) => p.maxUnits))
+                    : 1;
+                  const clampedMoveUnits = Math.max(1, Math.min(maxMoveUnits, moveCount));
+                  return (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+                      <div style={{ fontSize: 12 }}>
+                        <b>Move</b> ({prompt.movesLeft} pt{prompt.movesLeft === 1 ? '' : 's'} left)
+                        <div style={{ fontSize: 10.5, color: 'var(--muted)', marginTop: 1 }}>
+                          Wood border: 1pt · Stone border: 2pts
+                        </div>
+                      </div>
+
+                      {moveFromId ? (
+                        <>
+                          <div className="move-stepper">
+                            <button
+                              className="move-step-btn"
+                              disabled={clampedMoveUnits <= 1}
+                              onClick={() => setMoveCount(Math.max(1, clampedMoveUnits - 1))}
+                              title="Decrease troops"
+                            >
+                              −
+                            </button>
+                            <div className="move-count-badge" title="Selected troops to move">
+                              <b>{clampedMoveUnits}</b>
+                              <small>of {maxMoveUnits}</small>
+                            </div>
+                            <button
+                              className="move-step-btn"
+                              disabled={clampedMoveUnits >= maxMoveUnits}
+                              onClick={() => setMoveCount(Math.min(maxMoveUnits, clampedMoveUnits + 1))}
+                              title="Increase troops"
+                            >
+                              +
+                            </button>
+                          </div>
+                          <div style={{ fontSize: 11, color: 'var(--muted)' }}>
+                            Click a highlighted destination on the board.
+                          </div>
+                        </>
+                      ) : (
+                        <div style={{ fontSize: 11, color: 'var(--muted)' }}>
+                          Click a highlighted area to move
+                        </div>
+                      )}
+                      <button onClick={() => sendCommand({ type: 'SKIP_ACTION' })}>Skip Move</button>
+                    </div>
+                  );
+                })()}
+
+                {prompt.type === 'CHOOSE_BUILD' && (() => {
+                  const chosenOpt = selectedBuildRegionKey
+                    ? prompt.validOptions.find((o) => o.regionKey === selectedBuildRegionKey)
+                    : null;
+                  if (!chosenOpt) return null;
+                  return (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                        <div style={{ fontSize: 12 }}>
+                          <b>Choose building</b>
+                        </div>
+                        {prompt.validOptions.length > 1 && (
+                          <button
+                            style={{ fontSize: 10, padding: '3px 7px' }}
+                            onClick={() => setSelectedBuildRegionKey(null)}
+                          >
+                            ← Change
+                          </button>
+                        )}
+                      </div>
+                      {chosenOpt.buildingIds.map((bid) => {
+                        const bdef = BUILDINGS[bid];
+                        if (!bdef) return null;
+                        return (
+                          <button
+                            key={`${chosenOpt.regionKey}-${bid}`}
+                            style={{ textAlign: 'left', display: 'flex', alignItems: 'center', gap: 8, padding: 6 }}
+                            onClick={() => {
+                              setSelectedBuildRegionKey(null);
+                              sendCommand({
+                                type: 'BUILD',
+                                territoryId: chosenOpt.territoryId,
+                                regionKey: chosenOpt.regionKey,
+                                buildingId: bid,
+                              });
+                            }}
+                          >
+                            {getModelSprite(bid) && (
+                              <img src={getModelSprite(bid)} alt="" style={{ width: 34, height: 34, objectFit: 'contain' }} />
+                            )}
+                            <div style={{ flex: 1 }}>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                                <b>{bdef.name}</b>
+                                <span className="bld-stat-chip"><WoodIcon size={11} /> {bdef.woodCost}</span>
+                              </div>
+                              <div className="bld-stat-chips">
+                                {bdef.harvestResources?.food ? <span className="bld-stat-chip">+<FoodIcon size={11} />{bdef.harvestResources.food}</span> : null}
+                                {bdef.harvestResources?.wood ? <span className="bld-stat-chip">+<WoodIcon size={11} />{bdef.harvestResources.wood}</span> : null}
+                                {bdef.harvestResources?.lore ? <span className="bld-stat-chip">+<StoneIcon size={11} />{bdef.harvestResources.lore}</span> : null}
+                                {bdef.harvestFame ? <span className="bld-stat-chip">+<FameIcon size={10} />{bdef.harvestFame}</span> : null}
+                                {bdef.recruitBonus ? <span className="bld-stat-chip">+⚔{bdef.recruitBonus}</span> : null}
+                                {bdef.combatDefenseBonus ? <span className="bld-stat-chip">+🛡{bdef.combatDefenseBonus}</span> : null}
+                                {bdef.handSizeBonus ? <span className="bld-stat-chip">+🃏{bdef.handSizeBonus}</span> : null}
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      })}
+                      <button onClick={() => sendCommand({ type: 'SKIP_ACTION' })}>Skip Build</button>
+                    </div>
+                  );
+                })()}
+
+                {prompt.type === 'RESPAWN_UNITS' && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                    <div style={{ fontSize: 12 }}>Place {prompt.amount} consolation units:</div>
+                    {prompt.validTerritoryIds.map((tid) => (
+                      <button key={tid} onClick={() => sendCommand({ type: 'RESPAWN_UNITS', territoryId: tid })}>
+                        {view.territories[tid]?.name}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {prompt.type === 'CREATURE_TARGET' && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                    <div style={{ fontSize: 12 }}>Creature Phase move tie-break (ignores rough borders):</div>
+                    {prompt.validTerritoryIds.map((tid) => (
+                      <button key={tid} onClick={() => sendCommand({ type: 'CREATURE_TARGET', territoryId: tid })}>
+                        Move → {view.territories[tid]?.name}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+          )}
+        </aside>
+
+        {/* Right floating HUD: Year #/7 · Log · Fullscreen · Exit + Log */}
+        <aside className="hud-col right">
+          <div className="hud-right-top-row">
+            <span className="hud-year-chip">Year {view.year}/7 · {PHASE_LABELS[view.phase]}</span>
+            <button
+              className={`hud-log-toggle ${showLog ? 'active' : ''}`}
+              onClick={() => setShowLog((v) => !v)}
+              title="Toggle Log"
+            >
+              {showLog ? 'Hide Log' : `Log (${view.log.length})`}
+            </button>
+            <button className="hud-icon-btn guide-i-btn" onClick={() => setShowGuide(true)} title="Game Guide & Rules">
+              i
+            </button>
+            <button className="hud-icon-btn" onClick={toggleFullscreen} title="Toggle Fullscreen">
+              ⛶
+            </button>
+            <button
+              className="hud-icon-btn"
+              onClick={() => {
+                setLocalState(null);
+                setOnlineView(null);
+                setOnlineLobby(null);
+              }}
+              title="Exit to Lobby"
+            >
+              Exit
+            </button>
+          </div>
+
+          {showLog && (
+            <div className="panel-card log-drawer">
+              <h3>
+                <span>Log</span>
+                <button
+                  style={{ fontSize: 10, padding: '2px 7px' }}
+                  onClick={() => setShowLog(false)}
+                >
+                  ×
+                </button>
+              </h3>
+              <div className="log-list">
+                {[...view.log].reverse().map((l) => (
+                  <div key={l.id} className="log-item">
+                    <span style={{ color: 'var(--gold)' }}>[Y{l.year}]</span> {l.text}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </aside>
+      </div>
+
+      {/* Dedicated Two-Dice Combat Arena (shows BOTH dice, clash cloud & winner!) */}
+      {view.activeBattle && (
+        <BattleOverlay
+          battle={view.activeBattle}
+          state={view}
+          prompt={prompt}
+          combatFood={combatFood}
+          setCombatFood={setCombatFood}
+          onCommitFood={(food) => sendCommand({ type: 'COMBAT_FOOD', food })}
+          onChooseDie={(choice) => sendCommand({ type: 'CHOOSE_DIE_FACE', choice })}
+          onRetreat={(territoryId) => sendCommand({ type: 'CHOOSE_RETREAT', territoryId })}
+          onDismiss={() => sendCommand({ type: 'DISMISS_BATTLE' })}
+        />
+      )}
+
+      {/* Clan Upgrade Picker Modal (3 Stone -> pick 1 of your 2 exclusive Clan Upgrade cards!) */}
+      {showUpgradePicker && (view.yourClanUpgradesLeft?.length ?? 0) > 0 && (
+        <div className="market-draft-backdrop" onClick={() => setShowUpgradePicker(false)}>
+          <div className="market-draft-panel" onClick={(e) => e.stopPropagation()}>
+            <div className="market-draft-head">
+              <div className="meta-eyebrow">{CLANS[viewerPlayer.clanId].name.toUpperCase()} · 3 STONE</div>
+              <h2>Choose 1 Clan Upgrade Card</h2>
+              <p>Added directly into your hand for immediate play and permanently joins your deck.</p>
+            </div>
+            <div className="market-draft-fan">
+              {view.yourClanUpgradesLeft!.map((cid) => {
+                const c = CARDS[cid];
+                if (!c) return null;
+                return (
+                  <NordicCard
+                    key={cid}
+                    card={c}
+                    variant="market"
+                    onClick={() => {
+                      setShowUpgradePicker(false);
+                      sendCommand({ type: 'STONE_UPGRADE', cardId: cid });
+                    }}
+                  />
+                );
+              })}
+            </div>
+            <button style={{ marginTop: 14 }} onClick={() => setShowUpgradePicker(false)}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Auto-popup Development / Achievement Card Market: can be minimized to bottom-left to inspect map! */}
+      {prompt?.type === 'DRAFT_DEVELOPMENT' && isMyPrompt && (
+        draftMinimized ? (
+          <button
+            className="draft-mini-dock"
+            onClick={() => setDraftMinimized(false)}
+            title="Click to reopen card draft"
+          >
+            <span className="meta-eyebrow" style={{ margin: 0 }}>
+              {view.year >= 7 ? 'ACHIEVEMENT DRAFT' : 'DEVELOPMENT DRAFT'}
+            </span>
+            <b>Click to pick a card ({view.marketCards.length}) ▲</b>
+          </button>
+        ) : (
+          <div className="market-draft-backdrop">
+            <div className="market-draft-panel">
+              <div className="market-draft-head">
+                <div className="meta-eyebrow">
+                  {view.year >= 7 ? 'YEAR 7 · ACHIEVEMENT DRAFT' : 'DEVELOPMENT MARKET'}
+                </div>
+                <h2>Choose 1 Card for the Top of Your Deck</h2>
+                <p>Drafted cards are placed directly on top of your draw pile for next Year.</p>
+              </div>
+              <div className="market-draft-fan">
+                {view.marketCards.map((cid, i) => {
+                  const c = CARDS[cid];
+                  if (!c) return null;
+                  return (
+                    <NordicCard
+                      key={`${cid}-${i}`}
+                      card={c}
+                      variant="market"
+                      onClick={() => {
+                        setDraftMinimized(false);
+                        sendCommand({ type: 'DRAFT_CARD', cardId: cid });
+                      }}
+                    />
+                  );
+                })}
+              </div>
+              <button
+                className="draft-inspect-btn"
+                onClick={() => setDraftMinimized(true)}
+                title="Minimize to inspect map"
+              >
+                ▾ Inspect Map
+              </button>
+            </div>
+          </div>
+        )
+      )}
+
+      {/* Centered Game Over Victory Modal with standings & Play Again -> Clan Draft */}
+      {view.phase === 'game_over' && (
+        <div className="market-draft-backdrop">
+          <div className="game-over-modal">
+            <div className="meta-eyebrow">
+              {view.winReason === 'domination' ? 'DOMINATION VICTORY' : 'END OF YEAR 7'}
+            </div>
+            <h2>Final Standings</h2>
+            <div className="game-over-list">
+              {[...view.players]
+                .sort((a, b) => b.fame - a.fame)
+                .map((p, idx) => {
+                  const isWinner = view.winnerIds.includes(p.id);
+                  const clan = CLANS[p.clanId];
+                  return (
+                    <div key={p.id} className={`game-over-row ${isWinner ? 'winner' : ''}`}>
+                      <div className="go-rank">{isWinner ? '👑' : `#${idx + 1}`}</div>
+                      <div className="go-name">
+                        <span className="clan-dot" style={{ background: clan.color }} />
+                        <b>{p.name}</b>
+                        <small>{clan.name}</small>
+                      </div>
+                      <div className="go-score">
+                        <FameIcon size={14} /> <b>{p.fame}</b>
+                      </div>
+                    </div>
+                  );
+                })}
+            </div>
+            <div style={{ display: 'flex', gap: 10, justifyContent: 'center', marginTop: 18 }}>
+              <button
+                className="primary"
+                style={{ padding: '9px 22px', fontSize: 13 }}
+                onClick={() => {
+                  setDismissedSummaryYear(0);
+                  setSelectedTerritoryId(null);
+                  setActiveCreatureMove(null);
+                  setSummaryStepIdx(0);
+                  setLocalState(null);
+                  setOnlineView(null);
+                  setOnlineLobby(null);
+                  if (mode === 'local') setShowClanDraft(true);
+                }}
+              >
+                Play Again
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {summaryOpen && view.lastYearSummary && (
+        <YearSummaryModal
+          summary={view.lastYearSummary}
+          stepIdx={effectiveSummaryStepIdx}
+          onStepChange={setSummaryStepIdx}
+          onContinue={() => {
+            setActiveCreatureMove(null);
+            setSummaryStepIdx(0);
+            setDismissedSummaryYear(view.lastYearSummary!.year);
+          }}
+        />
+      )}
+
+      {/* Floating bottom hand: HD card art, 40% submerged POV, locked while Year Summary is open! */}
+      <footer className={`floating-hand-bar ${summaryOpen ? 'behind-summary' : ''}`}>
+        <div className={view.yourHand.length > 0 ? 'tt-hand-zone' : 'tt-hand-zone empty'}>
+          <div className="tt-hand-fan">
+          {view.yourHand.length === 0 ? (
+            <div className="tt-empty-hand">
+              {view.phase === 'setup'
+                ? 'Place your starting tile & warriors to draw your hand'
+                : isMyTurn
+                  ? 'No cards left: opening Development Market…'
+                  : `${activePlayerName} is playing…`}
+            </div>
+          ) : (
+            view.yourHand.map((cid, idx) => {
+              const c = CARDS[cid];
+              if (!c) return null;
+              const isUnrest = cid === 'unrest';
+              const stoneSelecting = stoneMode !== 'none' && isMyTurn && !summaryOpen;
+              const mid = (view.yourHand.length - 1) / 2;
+              const angle = (idx - mid) * 2.2;
+              const lift = Math.abs(idx - mid) * 5;
+              return (
+                <NordicCard
+                  key={`${cid}-${idx}`}
+                  card={c}
+                  variant="hand"
+                  selected={stoneSelecting}
+                  style={{ transform: `translateY(${lift}px) rotate(${angle}deg)` }}
+                  disabled={!isMyTurn || summaryOpen || (isUnrest && stoneMode !== 'replace')}
+                  onClick={() => {
+                    if (summaryOpen) return;
+                    if (stoneMode === 'replace') {
+                      sendCommand({ type: 'STONE_REPLACE', cardIndex: idx });
+                      setStoneMode('none');
+                    } else if (stoneMode === 'cull') {
+                      sendCommand({ type: 'STONE_CULL', cardIndex: idx });
+                      setStoneMode('none');
+                    } else {
+                      sendCommand({ type: 'PLAY_CARD', cardIndex: idx });
+                    }
+                  }}
+                />
+              );
+            })
+          )}
+          </div>
+        </div>
+      </footer>
+    </div>
+  );
+}

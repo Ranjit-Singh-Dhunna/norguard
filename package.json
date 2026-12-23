@@ -1,0 +1,19 @@
+{
+  "name": "norguard",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Cross-OS 2-5 player live browser game based on Northgard: Uncharted Lands",
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "npm run build --workspace=@norguard/shared && npm run build --workspace=@norguard/engine && npm run build --workspace=@norguard/server && npm run build --workspace=@norguard/web",
+    "test": "npm run test --workspace=@norguard/engine",
+    "dev:web": "npm run dev --workspace=@norguard/web",
+    "dev:server": "npm run dev --workspace=@norguard/server",
+    "typecheck": "npm run typecheck --workspace=@norguard/shared && npm run typecheck --workspace=@norguard/engine && npm run typecheck --workspace=@norguard/server && npm run typecheck --workspace=@norguard/web"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

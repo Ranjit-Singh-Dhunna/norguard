@@ -1,0 +1,595 @@
+/* ==========================================================================
+   Norguard Medieval / Viking Tabletop Theme
+   Modular weathered oak, beveled antique brass & aged parchment tokens
+   ========================================================================== */
+
+:root {
+  /* Core material palette */
+  --oak-dark: #2b221a;
+  --oak-mid: #3a2d21;
+  --oak-recess: #221a14;
+  --oak-deepest: #1a130e;
+  --brass-light: #7c6244;
+  --brass-bright: #a68557;
+  --brass-dark: #4a3723;
+  --ink-dark: #1e1610;
+
+  /* Typography colors */
+  --parchment: #f0e2c8;
+  --parchment-muted: #b8a382;
+  --parchment-dim: #927e62;
+
+  /* Grounded muted semantic accents */
+  --accent-gold: #d4a04a;
+  --accent-gold-soft: #e0b972;
+  --accent-crimson: #9e3d35;
+  --accent-crimson-text: #d9958c;
+  --accent-moss: #6a8f4e;
+  --accent-moss-text: #a5c489;
+  --accent-frost: #628399;
+  --accent-frost-text: #a8c0cf;
+
+  /* Sync legacy tokens */
+  --text: var(--parchment);
+  --muted: var(--parchment-muted);
+  --gold: var(--accent-gold);
+  --border: var(--brass-light);
+  --danger: var(--accent-crimson-text);
+  --ok: var(--accent-moss-text);
+
+  /* Shared wood grain & brass plaque depth */
+  --wood-grain: repeating-linear-gradient(
+      90deg,
+      rgba(255, 232, 196, 0.025) 0px,
+      rgba(255, 232, 196, 0.025) 2px,
+      transparent 2px,
+      transparent 7px
+    ),
+    repeating-linear-gradient(
+      90deg,
+      rgba(16, 10, 6, 0.09) 0px,
+      rgba(16, 10, 6, 0.09) 1px,
+      transparent 1px,
+      transparent 13px
+    );
+  --rivet-dots:
+    radial-gradient(circle at 8px 8px, #b8955c 0 2px, #4a3723 2.5px, transparent 3.2px),
+    radial-gradient(circle at calc(100% - 8px) 8px, #b8955c 0 2px, #4a3723 2.5px, transparent 3.2px),
+    radial-gradient(circle at 8px calc(100% - 8px), #b8955c 0 2px, #4a3723 2.5px, transparent 3.2px),
+    radial-gradient(circle at calc(100% - 8px) calc(100% - 8px), #b8955c 0 2px, #4a3723 2.5px, transparent 3.2px);
+  --plaque-shadow: 0 8px 24px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 235, 200, 0.12), inset 0 0 0 1px var(--ink-dark);
+}
+
+/* Base display vs body typography */
+body {
+  font-family: 'Crimson Pro', Georgia, serif;
+  color: var(--parchment);
+}
+
+.meta-name,
+.corner-year-pill,
+.hud-year-chip,
+.hud-log-toggle,
+.hud-icon-btn,
+.nc-title,
+.nc-deck-tag,
+.nc-flash-tag,
+.nc-medallion,
+.battle-arena-head strong,
+.corner-summary-eyebrow,
+.corner-summary-head h3,
+.hud-col .panel-card h3,
+.hud-col .prompt-banner strong,
+.pass-btn,
+.meta-stone-actions button {
+  font-family: 'Cinzel', 'EB Garamond', Georgia, serif;
+}
+
+/* ==========================================================================
+   Shared Carved Oak & Beveled Antique Brass Plaque Surface
+   ========================================================================== */
+.player-corner-card,
+.hud-col .panel-card,
+.hud-col .prompt-banner,
+.corner-summary-card,
+.battle-arena,
+.market-draft-panel,
+.game-over-modal {
+  background-color: var(--oak-dark);
+  background-image:
+    var(--rivet-dots),
+    var(--wood-grain),
+    linear-gradient(180deg, var(--oak-mid) 0%, var(--oak-dark) 100%);
+  border: 2px solid var(--brass-light);
+  border-top-color: var(--brass-bright);
+  border-bottom-color: var(--brass-dark);
+  border-radius: 7px;
+  color: var(--parchment);
+  box-shadow: var(--plaque-shadow);
+}
+
+/* Tactile brass / leather beveled buttons */
+.hud-col button,
+.corner-summary-card button,
+.battle-arena button,
+.hud-right-top-row button {
+  background: linear-gradient(180deg, #423326 0%, #2c2117 100%);
+  border: 1px solid var(--brass-light);
+  border-top-color: var(--brass-bright);
+  border-bottom-color: var(--brass-dark);
+  border-radius: 5px;
+  color: var(--parchment);
+  box-shadow: inset 0 1px 0 rgba(255, 235, 200, 0.12), 0 2px 6px rgba(0, 0, 0, 0.35);
+  transition: background 140ms ease, border-color 140ms ease, transform 90ms ease;
+}
+
+.hud-col button:hover:not(:disabled),
+.corner-summary-card button:hover:not(:disabled),
+.battle-arena button:hover:not(:disabled),
+.hud-right-top-row button:hover:not(:disabled) {
+  background: linear-gradient(180deg, #523f2f 0%, #372a1e 100%);
+  border-color: var(--accent-gold);
+  color: #fbf1dc;
+}
+
+.hud-col button.primary,
+.corner-summary-card button.primary,
+.battle-arena button.primary {
+  background: linear-gradient(180deg, #8b6028 0%, #5c3d16 100%);
+  border: 1px solid #c99d4e;
+  border-top-color: #e2be72;
+  border-bottom-color: #462e10;
+  color: #fbf2de;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  box-shadow: inset 0 1px 0 rgba(255, 240, 205, 0.22), 0 3px 8px rgba(0, 0, 0, 0.42);
+}
+
+.hud-col button.primary:hover:not(:disabled),
+.corner-summary-card button.primary:hover:not(:disabled),
+.battle-arena button.primary:hover:not(:disabled) {
+  background: linear-gradient(180deg, #a17230 0%, #6d481b 100%);
+  border-color: #f0cf82;
+}
+
+/* ==========================================================================
+   1. Top-Left Player Panel (Carved Crest / Plaque)
+   ========================================================================== */
+.player-corner-card.compact {
+  width: 226px;
+  padding: 12px 14px 11px;
+  gap: 7px;
+}
+
+.player-corner-card.view-only {
+  opacity: 0.66;
+  filter: saturate(0.5);
+  border-color: var(--brass-dark);
+}
+
+.meta-name {
+  color: var(--parchment);
+  letter-spacing: 0.04em;
+  font-weight: 700;
+}
+
+.meta-clan {
+  font-family: 'Crimson Pro', Georgia, serif;
+  font-style: italic;
+  font-size: 12px;
+  color: var(--parchment-muted);
+}
+
+.corner-deck-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--oak-recess);
+  border: 1px solid var(--brass-light);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.45);
+  color: var(--parchment-muted);
+  font-family: 'Cinzel', Georgia, serif;
+  font-size: 9px;
+  letter-spacing: 0.04em;
+}
+
+.corner-deck-badge b {
+  color: var(--parchment);
+}
+
+.corner-res-row.compact {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  padding: 5px 7px;
+  background: var(--oak-recess);
+  border: 1px solid var(--ink-dark);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.5), 0 1px 0 rgba(255, 232, 194, 0.08);
+  border-radius: 5px;
+  font-family: 'Crimson Pro', Georgia, serif;
+  font-size: 13px;
+  color: var(--parchment);
+}
+
+.corner-res-row.compact .fame-medallion {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #6e4e20 0%, #463112 100%);
+  border: 1px solid var(--accent-gold);
+  color: #f6e1ae;
+  box-shadow: inset 0 1px 0 rgba(255, 235, 185, 0.22), 0 1px 3px rgba(0, 0, 0, 0.4);
+}
+
+.meta-stone-actions {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
+}
+
+.meta-stone-actions button {
+  font-size: 9px !important;
+  padding: 5px 2px !important;
+  letter-spacing: 0.03em;
+  color: var(--parchment) !important;
+}
+
+.meta-stone-actions button.active {
+  background: linear-gradient(180deg, #354c5c 0%, #23333e 100%) !important;
+  border-color: var(--accent-frost-text) !important;
+  color: #e4eff7 !important;
+}
+
+.meta-stone-hint {
+  color: var(--accent-frost-text);
+  font-size: 11px;
+  text-align: center;
+}
+
+.pass-btn {
+  padding: 7px 10px !important;
+  font-size: 11px !important;
+  letter-spacing: 0.08em !important;
+  text-transform: uppercase;
+}
+
+.view-only-banner {
+  background: var(--oak-recess);
+  border: 1px solid rgba(184, 163, 130, 0.28);
+  color: var(--parchment-muted);
+  font-family: 'Crimson Pro', Georgia, serif;
+  font-style: italic;
+  font-size: 11.5px;
+}
+
+/* ==========================================================================
+   2. Top-Right Panel (Utility Bar, Tile Info, Action Prompt & Event Log)
+   ========================================================================== */
+.hud-year-chip,
+.hud-log-toggle,
+.hud-icon-btn {
+  background: linear-gradient(180deg, var(--oak-mid) 0%, var(--oak-dark) 100%) !important;
+  border: 1px solid var(--brass-light) !important;
+  border-top-color: var(--brass-bright) !important;
+  border-bottom-color: var(--brass-dark) !important;
+  color: var(--parchment) !important;
+  border-radius: 5px !important;
+  font-size: 10px !important;
+  padding: 5px 9px !important;
+  letter-spacing: 0.04em;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 235, 200, 0.12) !important;
+}
+
+.hud-year-chip {
+  color: var(--accent-gold-soft) !important;
+}
+
+.hud-log-toggle.active {
+  background: linear-gradient(180deg, #543d22 0%, #362714 100%) !important;
+  border-color: var(--accent-gold) !important;
+  color: var(--accent-gold-soft) !important;
+}
+
+.hud-col .panel-card h3 {
+  color: var(--parchment);
+  font-size: 11.5px;
+  letter-spacing: 0.05em;
+  border-bottom: 1px solid rgba(184, 163, 130, 0.2);
+  padding-bottom: 5px;
+  margin-bottom: 6px;
+}
+
+.hud-col .panel-card h3 span:last-child {
+  color: var(--accent-gold-soft);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+}
+
+.hud-col .prompt-banner {
+  padding: 12px 13px;
+}
+
+.hud-col .prompt-banner strong {
+  color: var(--accent-gold-soft);
+  font-size: 13px;
+  letter-spacing: 0.05em;
+}
+
+/* Recessed charcoal-oak Event Log with thin antique-bronze scrollbar */
+.log-drawer {
+  padding: 11px 12px !important;
+}
+
+.log-drawer .log-list {
+  background: var(--oak-recess);
+  border: 1px solid var(--ink-dark);
+  border-radius: 5px;
+  padding: 7px 9px;
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.55);
+  font-family: 'Crimson Pro', Georgia, serif;
+  font-size: 12.5px;
+  line-height: 1.32;
+  color: var(--parchment);
+  scrollbar-width: thin;
+  scrollbar-color: var(--brass-light) var(--oak-recess);
+}
+
+.log-drawer .log-list::-webkit-scrollbar {
+  width: 6px;
+}
+
+.log-drawer .log-list::-webkit-scrollbar-track {
+  background: var(--oak-recess);
+  border-radius: 999px;
+}
+
+.log-drawer .log-list::-webkit-scrollbar-thumb {
+  background: linear-gradient(180deg, var(--brass-bright) 0%, var(--brass-dark) 100%);
+  border-radius: 999px;
+  border: 1px solid var(--ink-dark);
+}
+
+.log-drawer .log-item {
+  border-bottom: 1px solid rgba(184, 163, 130, 0.14);
+  padding-bottom: 4px;
+  color: #e4d4b7;
+}
+
+.log-drawer .log-item span {
+  color: var(--accent-gold) !important;
+  font-weight: 700;
+}
+
+/* Camera toolbar centered at top: matching oak & brass pill */
+.world-canvas-layer .board-toolbar {
+  background: linear-gradient(180deg, var(--oak-mid) 0%, var(--oak-dark) 100%) !important;
+  border: 1.5px solid var(--brass-light) !important;
+  border-top-color: var(--brass-bright) !important;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 235, 200, 0.12) !important;
+}
+
+.world-canvas-layer .board-toolbar button {
+  font-family: 'Cinzel', Georgia, serif;
+  color: var(--parchment-muted);
+}
+
+.world-canvas-layer .board-toolbar button.primary {
+  background: linear-gradient(180deg, #8b6028 0%, #5c3d16 100%) !important;
+  border-color: var(--accent-gold) !important;
+  color: var(--parchment) !important;
+}
+
+/* ==========================================================================
+   3. Bottom-Left Phase Summary Card (Year Summary)
+   ========================================================================== */
+.corner-summary-card {
+  padding: 12px 14px !important;
+  border-radius: 7px !important;
+}
+
+.corner-summary-head {
+  border-bottom: 1px solid rgba(184, 163, 130, 0.2) !important;
+  padding-bottom: 7px !important;
+  margin-bottom: 8px !important;
+}
+
+.corner-summary-eyebrow {
+  color: var(--parchment-muted) !important;
+  font-size: 8.5px !important;
+  letter-spacing: 0.14em !important;
+}
+
+.phase-harvest { color: var(--accent-moss-text); }
+.phase-winter { color: var(--accent-frost-text); }
+.phase-creatures { color: var(--accent-crimson-text); }
+
+.corner-summary-list {
+  gap: 0 !important;
+}
+
+.corner-summary-list .summary-player-row {
+  background: transparent !important;
+  border: none !important;
+  border-bottom: 1px solid rgba(184, 163, 130, 0.2) !important;
+  border-left: 3px solid transparent !important;
+  border-radius: 0 !important;
+  padding: 7px 6px 7px 9px !important;
+  box-shadow: none !important;
+}
+
+.corner-summary-list .summary-player-row:last-child {
+  border-bottom: none !important;
+}
+
+.corner-summary-list .summary-player-row.pulse-harvest {
+  background: rgba(106, 143, 78, 0.14) !important;
+  border-left-color: var(--accent-moss) !important;
+}
+
+.corner-summary-list .summary-player-row.pulse-winter {
+  background: rgba(98, 131, 153, 0.14) !important;
+  border-left-color: var(--accent-frost) !important;
+}
+
+.corner-summary-list .summary-player-row.pulse-unrest {
+  background: rgba(158, 61, 53, 0.16) !important;
+  border-left-color: var(--accent-crimson) !important;
+  border-radius: 0 4px 4px 0 !important;
+}
+
+.corner-summary-list .ability-chip {
+  background: rgba(184, 163, 130, 0.16) !important;
+  border: 1px solid rgba(184, 163, 130, 0.35) !important;
+  color: var(--parchment) !important;
+  font-size: 9.5px !important;
+}
+
+.corner-summary-list .harvest-text {
+  color: var(--accent-moss-text) !important;
+}
+
+.corner-summary-list .winter-text {
+  color: var(--accent-frost-text) !important;
+}
+
+.corner-summary-list .unrest-text {
+  color: var(--accent-crimson-text) !important;
+}
+
+/* ==========================================================================
+   4. Matching Weathered Oak & Brass Tabletop Cards (keeps HD painted art!)
+   ========================================================================== */
+.nc-card {
+  background: linear-gradient(165deg, #6e5638 0%, #3a2b1c 50%, #5b452c 100%) !important;
+  border: 1.5px solid var(--ink-dark) !important;
+  border-radius: 9px !important;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.56), inset 0 1px 0 rgba(255, 232, 190, 0.28) !important;
+  padding: 5px !important;
+}
+
+.nc-card.deck-development {
+  background: linear-gradient(165deg, #5d6a6b 0%, #2f383a 52%, #4a5758 100%) !important;
+}
+
+.nc-card.deck-development.tier-advanced {
+  background: linear-gradient(165deg, #9a7c45 0%, #343d3f 48%, #7b6134 100%) !important;
+}
+
+.nc-card.deck-clan {
+  background: linear-gradient(165deg, #587049 0%, #273620 52%, #435737 100%) !important;
+}
+
+.nc-card.deck-achievement {
+  background: linear-gradient(165deg, #b89242 0%, #5e4415 52%, #9a7732 100%) !important;
+}
+
+.nc-card.deck-unrest {
+  background: linear-gradient(165deg, #6e3530 0%, #2e1513 52%, #522521 100%) !important;
+}
+
+.nc-frame {
+  border: 1px solid var(--ink-dark) !important;
+  border-radius: 5px !important;
+  background:
+    var(--wood-grain),
+    linear-gradient(180deg, #eadbc0 0%, #d2bf9b 100%) !important;
+}
+
+.deck-development .nc-frame {
+  background:
+    var(--wood-grain),
+    linear-gradient(180deg, #e5e0d4 0%, #cbc5b4 100%) !important;
+}
+
+.deck-clan .nc-frame {
+  background:
+    var(--wood-grain),
+    linear-gradient(180deg, #e2e6d6 0%, #c6ceb6 100%) !important;
+}
+
+.deck-achievement .nc-frame {
+  background:
+    var(--wood-grain),
+    linear-gradient(180deg, #f2e4be 0%, #d8c083 100%) !important;
+}
+
+.deck-unrest .nc-frame {
+  background:
+    var(--wood-grain),
+    linear-gradient(180deg, #2d1b18 0%, #1d110f 100%) !important;
+}
+
+.nc-top-band {
+  background: var(--oak-dark) !important;
+  border-bottom: 1.5px solid var(--brass-light) !important;
+  color: var(--accent-gold-soft) !important;
+}
+
+.deck-development .nc-top-band {
+  background: #232a2c !important;
+  color: #d6d0c0 !important;
+  border-bottom-color: #6b7270 !important;
+}
+
+.deck-clan .nc-top-band {
+  background: #212c1d !important;
+  color: #c5d6b8 !important;
+  border-bottom-color: var(--accent-moss) !important;
+}
+
+.deck-achievement .nc-top-band {
+  background: #33240d !important;
+  color: #f3d790 !important;
+  border-bottom-color: var(--accent-gold) !important;
+}
+
+.deck-unrest .nc-top-band {
+  background: #281210 !important;
+  color: var(--accent-crimson-text) !important;
+  border-bottom-color: var(--accent-crimson) !important;
+}
+
+.nc-hd-art {
+  border-bottom: 1.5px solid var(--brass-light) !important;
+}
+
+.nc-title {
+  color: #24190f !important;
+  font-size: 11.5px !important;
+  letter-spacing: 0.03em !important;
+}
+
+.deck-unrest .nc-title {
+  color: #edd0ca !important;
+}
+
+.nc-summary {
+  font-family: 'Crimson Pro', Georgia, serif !important;
+  font-size: 11px !important;
+  color: #36281a !important;
+}
+
+.deck-unrest .nc-summary {
+  color: #d4b2ac !important;
+}
+
+/* Muted earthy wax/brass action medallions (no loud neon pills!) */
+.nc-medallion {
+  background: #2b2117 !important;
+  color: var(--parchment) !important;
+  border: 1px solid var(--brass-light) !important;
+  border-radius: 4px !important;
+  font-size: 9.5px !important;
+  padding: 2px 7px !important;
+  box-shadow: inset 0 1px 0 rgba(255, 232, 190, 0.12), 0 1px 2px rgba(0, 0, 0, 0.28) !important;
+}
+
+.nc-medallion.res-food { background: #3f2818 !important; border-color: #9e6b43 !important; }
+.nc-medallion.res-wood { background: #26361e !important; border-color: var(--accent-moss) !important; }
+.nc-medallion.res-stone { background: #23323b !important; border-color: var(--accent-frost) !important; }
+.nc-medallion.res-fame { background: #463213 !important; border-color: var(--accent-gold) !important; color: #f6e0a4 !important; }
+.nc-medallion.res-danger { background: #4f1e1a !important; border-color: var(--accent-crimson) !important; color: #f0cac5 !important; }
+.nc-medallion.act-move { background: #28333a !important; border-color: var(--accent-frost) !important; }
+.nc-medallion.act-explore { background: #22352f !important; border-color: #5e8a7e !important; }
+.nc-medallion.act-recruit { background: #3e211e !important; border-color: var(--accent-crimson) !important; }
+.nc-medallion.act-build { background: #3b2d1a !important; border-color: var(--accent-gold) !important; }
+.nc-medallion.act-wild { background: #34293a !important; border-color: #8b7299 !important; }

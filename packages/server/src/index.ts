@@ -1,0 +1,306 @@
+import { randomBytes } from 'node:crypto';
+import { createServer } from 'node:http';
+import { WebSocketServer, type WebSocket } from 'ws';
+import type { ClanId, GameCommand, GameState } from '@norguard/shared';
+import { CLAN_LIST, createGame, dispatchCommand, projectStateForPlayer } from '@norguard/engine';
+
+interface LobbyPlayer {
+  id: string;
+  token: string;
+  name: string;
+  clanId: ClanId;
+  ws: WebSocket | null;
+}
+
+interface Room {
+  code: string;
+  hostId: string;
+  players: LobbyPlayer[];
+  state: GameState | null;
+  draftPhase: boolean;
+  draftDeck: ClanId[];
+  draftPicks: Record<number, { playerId: string; name: string; clanId: ClanId }>;
+  draftIdx: number;
+  engagedTerritoryId: string | null;
+  engagedPlayerId: string | null;
+}
+
+type ClientMessage =
+  | { type: 'CREATE_ROOM'; name: string; clanId?: ClanId }
+  | { type: 'JOIN_ROOM'; code: string; name: string; clanId?: ClanId; token?: string }
+  | { type: 'START_GAME'; seed?: number }
+  | { type: 'PICK_CLAN'; deckIndex: number }
+  | { type: 'DRAFT_DONE' }
+  | { type: 'ENGAGE'; territoryId: string | null }
+  | { type: 'COMMAND'; command: Omit<GameCommand, 'playerId'> };
+
+const PORT = Number(process.env.PORT ?? 4000);
+const rooms = new Map<string, Room>();
+const socketMeta = new Map<WebSocket, { roomCode: string; playerId: string }>();
+
+function makeCode(): string {
+  return randomBytes(3).toString('hex').toUpperCase();
+}
+
+function sendJson(ws: WebSocket | null, payload: unknown) {
+  if (!ws || ws.readyState !== ws.OPEN) return;
+  ws.send(JSON.stringify(payload));
+}
+
+function broadcastEngage(room: Room) {
+  for (const p of room.players) {
+    sendJson(p.ws, {
+      type: 'ENGAGE',
+      playerId: room.engagedPlayerId,
+      territoryId: room.engagedTerritoryId,
+    });
+  }
+}
+
+function broadcastRoom(room: Room) {
+  const lobby = {
+    code: room.code,
+    hostId: room.hostId,
+    started: room.state !== null,
+    draftPhase: room.draftPhase,
+    draft: room.draftPhase
+      ? {
+          totalCards: room.draftDeck.length,
+          picks: room.draftPicks,
+          currentPlayerId: room.players[room.draftIdx]?.id ?? null,
+        }
+      : null,
+    players: room.players.map((p) => ({
+      id: p.id,
+      name: p.name,
+      clanId: p.clanId,
+      connected: p.ws !== null && p.ws.readyState === p.ws.OPEN,
+    })),
+  };
+
+  for (const p of room.players) {
+    if (room.state) {
+      sendJson(p.ws, {
+        type: 'STATE',
+        lobby,
+        state: projectStateForPlayer(room.state, p.id),
+      });
+    } else {
+      sendJson(p.ws, { type: 'LOBBY', lobby });
+    }
+  }
+}
+
+const server = createServer((req, res) => {
+  if (req.url === '/health') {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ ok: true, rooms: rooms.size }));
+    return;
+  }
+  res.writeHead(404);
+  res.end('Not Found');
+});
+
+const wss = new WebSocketServer({ server });
+
+wss.on('connection', (ws) => {
+  ws.on('message', (raw) => {
+    try {
+      const msg = JSON.parse(raw.toString()) as ClientMessage;
+
+      if (msg.type === 'CREATE_ROOM') {
+        const code = makeCode();
+        const player: LobbyPlayer = {
+          id: `p1`,
+          token: randomBytes(12).toString('hex'),
+          name: msg.name.trim() || 'Player 1',
+          clanId: 'stag', // reassigned randomly when match starts
+          ws,
+        };
+        const room: Room = {
+          code,
+          hostId: player.id,
+          players: [player],
+          state: null,
+          draftPhase: false,
+          draftDeck: [],
+          draftPicks: {},
+          draftIdx: 0,
+          engagedTerritoryId: null,
+          engagedPlayerId: null,
+        };
+        rooms.set(code, room);
+        socketMeta.set(ws, { roomCode: code, playerId: player.id });
+        sendJson(ws, { type: 'JOINED', code, playerId: player.id, token: player.token });
+        broadcastRoom(room);
+        return;
+      }
+
+      if (msg.type === 'JOIN_ROOM') {
+        const code = msg.code.trim().toUpperCase();
+        const room = rooms.get(code);
+        if (!room) {
+          sendJson(ws, { type: 'ERROR', message: `Room ${code} not found.` });
+          return;
+        }
+
+        // Reconnect support via session token
+        if (msg.token) {
+          const existing = room.players.find((p) => p.token === msg.token);
+          if (existing) {
+            existing.ws = ws;
+            socketMeta.set(ws, { roomCode: code, playerId: existing.id });
+            if (room.state) {
+              const sp = room.state.players.find((p) => p.id === existing.id);
+              if (sp) sp.connected = true;
+            }
+            sendJson(ws, { type: 'JOINED', code, playerId: existing.id, token: existing.token });
+            broadcastRoom(room);
+            return;
+          }
+        }
+
+        if (room.state) {
+          sendJson(ws, { type: 'ERROR', message: 'Game already started.' });
+          return;
+        }
+        if (room.players.length >= 5) {
+          sendJson(ws, { type: 'ERROR', message: 'Room is full (max 5 players).' });
+          return;
+        }
+        const player: LobbyPlayer = {
+          id: `p${room.players.length + 1}`,
+          token: randomBytes(12).toString('hex'),
+          name: msg.name.trim() || `Player ${room.players.length + 1}`,
+          clanId: 'wolf', // reassigned randomly when match starts
+          ws,
+        };
+        room.players.push(player);
+        socketMeta.set(ws, { roomCode: code, playerId: player.id });
+        sendJson(ws, { type: 'JOINED', code, playerId: player.id, token: player.token });
+        broadcastRoom(room);
+        return;
+      }
+
+      const meta = socketMeta.get(ws);
+      if (!meta) {
+        sendJson(ws, { type: 'ERROR', message: 'Join a room first.' });
+        return;
+      }
+      const room = rooms.get(meta.roomCode);
+      if (!room) return;
+
+      if (msg.type === 'START_GAME') {
+        if (meta.playerId !== room.hostId) {
+          sendJson(ws, { type: 'ERROR', message: 'Only the host can start the game.' });
+          return;
+        }
+        if (room.players.length < 2) {
+          sendJson(ws, { type: 'ERROR', message: 'Need at least 2 players to start.' });
+          return;
+        }
+        // Enter live synchronized Mystery Clan Draft (face-down 7 cards, 1 pick per player)!
+        const pool = CLAN_LIST.map((c) => c.id);
+        for (let i = pool.length - 1; i > 0; i--) {
+          const j = randomBytes(4).readUInt32BE(0) % (i + 1);
+          const tmp = pool[i]!;
+          pool[i] = pool[j]!;
+          pool[j] = tmp;
+        }
+        room.draftPhase = true;
+        room.draftDeck = pool;
+        room.draftPicks = {};
+        room.draftIdx = 0;
+        room.engagedTerritoryId = null;
+        room.engagedPlayerId = null;
+        broadcastRoom(room);
+        return;
+      }
+
+      if (msg.type === 'PICK_CLAN' && room.draftPhase) {
+        const curPlayer = room.players[room.draftIdx];
+        if (!curPlayer || meta.playerId !== curPlayer.id) {
+          sendJson(ws, { type: 'ERROR', message: 'Wait for your turn to pick a Clan card.' });
+          return;
+        }
+        const di = msg.deckIndex;
+        if (di < 0 || di >= room.draftDeck.length || room.draftPicks[di]) {
+          sendJson(ws, { type: 'ERROR', message: 'That Clan card was already taken.' });
+          return;
+        }
+        if (Object.values(room.draftPicks).some((p) => p.playerId === curPlayer.id)) {
+          sendJson(ws, { type: 'ERROR', message: 'You already picked a Clan card.' });
+          return;
+        }
+        const clanId = room.draftDeck[di]!;
+        curPlayer.clanId = clanId;
+        room.draftPicks[di] = { playerId: curPlayer.id, name: curPlayer.name, clanId };
+        broadcastRoom(room);
+        return;
+      }
+
+      if (msg.type === 'DRAFT_DONE' && room.draftPhase) {
+        const curPlayer = room.players[room.draftIdx];
+        if (!curPlayer || meta.playerId !== curPlayer.id) return;
+        if (!Object.values(room.draftPicks).some((p) => p.playerId === curPlayer.id)) return;
+        if (room.draftIdx + 1 >= room.players.length) {
+          room.draftPhase = false;
+          room.state = createGame(
+            room.players.map((p) => ({ id: p.id, name: p.name, clanId: p.clanId })),
+            Date.now() % 1000000,
+            { interactiveSetup: true },
+          );
+          broadcastRoom(room);
+        } else {
+          room.draftIdx += 1;
+          broadcastRoom(room);
+        }
+        return;
+      }
+
+      if (msg.type === 'ENGAGE' && room.state) {
+        const activeId = room.state.pendingPrompt?.playerId ?? room.state.currentPlayerId;
+        // ONLY the player currently taking a turn may broadcast an engagement highlight!
+        if (meta.playerId !== activeId) return;
+        room.engagedPlayerId = meta.playerId;
+        room.engagedTerritoryId = msg.territoryId;
+        broadcastEngage(room);
+        return;
+      }
+
+      if (msg.type === 'COMMAND' && room.state) {
+        const fullCmd = { ...msg.command, playerId: meta.playerId } as GameCommand;
+        room.state = dispatchCommand(room.state, fullCmd);
+        room.engagedTerritoryId = null;
+        room.engagedPlayerId = null;
+        broadcastRoom(room);
+        broadcastEngage(room);
+        return;
+      }
+    } catch (err) {
+      sendJson(ws, {
+        type: 'ERROR',
+        message: err instanceof Error ? err.message : 'Unexpected server error.',
+      });
+    }
+  });
+
+  ws.on('close', () => {
+    const meta = socketMeta.get(ws);
+    if (!meta) return;
+    socketMeta.delete(ws);
+    const room = rooms.get(meta.roomCode);
+    if (!room) return;
+    const pl = room.players.find((p) => p.id === meta.playerId);
+    if (pl && pl.ws === ws) pl.ws = null;
+    if (room.state) {
+      const sp = room.state.players.find((p) => p.id === meta.playerId);
+      if (sp) sp.connected = false;
+    }
+    broadcastRoom(room);
+  });
+});
+
+server.listen(PORT, () => {
+  console.log(`Norguard live multiplayer server listening on ws://localhost:${PORT}`);
+});
