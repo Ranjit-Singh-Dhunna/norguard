@@ -5,8 +5,14 @@ function seeded(n: number): number {
   return x - Math.floor(x);
 }
 
+export interface SafeArchipelagoBounds {
+  halfX: number;
+  halfZ: number;
+  maxRadius: number;
+}
+
 export interface AnimatedEnvHandle {
-  update: (t: number, dt: number, boardCenter: THREE.Vector3) => void;
+  update: (t: number, dt: number, boardCenter: THREE.Vector3, bounds?: SafeArchipelagoBounds) => void;
   setFogTint: (fogColor: THREE.Color) => void;
   dispose: () => void;
 }
@@ -577,21 +583,44 @@ export function buildLivingEnvironment(scene: THREE.Scene): AnimatedEnvHandle {
     return { ship, sail };
   }
 
-  const ships: Array<{ ship: THREE.Group; sail: THREE.Mesh; radiusX: number; radiusZ: number; speed: number; phase: number; offsetX: number; offsetZ: number }> = [];
+  interface ShipState {
+    ship: THREE.Group;
+    sail: THREE.Mesh;
+    baseRadiusX: number;
+    baseRadiusZ: number;
+    curRadiusX: number;
+    curRadiusZ: number;
+    clearance: number;
+    speed: number;
+    phase: number;
+  }
+  const ships: ShipState[] = [];
   const shipDefs = [
-    { color: '#b43c2f', radiusX: 19, radiusZ: 13, speed: 0.048, phase: 0.4, offsetX: 3, offsetZ: 8 },
-    { color: '#2b5f8c', radiusX: 23, radiusZ: 14, speed: -0.038, phase: 3.1, offsetX: -4, offsetZ: 12 },
+    { color: '#b43c2f', baseRadiusX: 20, baseRadiusZ: 15, clearance: 9.5, speed: 0.045, phase: 0.4 },
+    { color: '#2b5f8c', baseRadiusX: 25, baseRadiusZ: 19, clearance: 13.0, speed: -0.036, phase: 3.1 },
   ];
   for (const sd of shipDefs) {
     const built = buildLongship(sd.color);
     built.ship.scale.setScalar(1.08);
     root.add(built.ship);
-    ships.push({ ...built, ...sd });
+    ships.push({
+      ...built,
+      ...sd,
+      curRadiusX: sd.baseRadiusX,
+      curRadiusZ: sd.baseRadiusZ,
+    });
   }
 
-  const update = (t: number, dt: number, boardCenter: THREE.Vector3) => {
+  const update = (t: number, dt: number, boardCenter: THREE.Vector3, bounds?: SafeArchipelagoBounds) => {
     mountainWorld.position.set(boardCenter.x, 0, boardCenter.z);
     islandWorld.position.set(boardCenter.x, 0, boardCenter.z);
+
+    // Keep hero islands & mountains pushed safely outward if the board grows huge in late years!
+    const safeR = bounds?.maxRadius ?? 6;
+    const targetIslandScale = Math.max(1.0, (safeR + 12) / 24);
+    islandWorld.scale.setScalar(islandWorld.scale.x + (targetIslandScale - islandWorld.scale.x) * Math.min(1, dt * 1.5));
+    const targetMtnScale = Math.max(1.0, (safeR + 24) / 48);
+    mountainWorld.scale.setScalar(mountainWorld.scale.x + (targetMtnScale - mountainWorld.scale.x) * Math.min(1, dt * 1.5));
 
     for (const f of foamRings) {
       const s = 1 + Math.sin(t * 2.1 + f.phase) * 0.06;
@@ -626,12 +655,20 @@ export function buildLivingEnvironment(scene: THREE.Scene): AnimatedEnvHandle {
       b.rightWing.rotation.z = flapAngle;
     }
 
+    // Boats dynamically expand their elliptical orbit STRICTLY outside the entire tile archipelago + generous water buffer!
+    // Even if a player builds a sprawling peninsula in Year 10, boats NEVER come near or phase through any tile!
+    const shipLerp = Math.min(1, dt * 2.2);
     for (const sh of ships) {
+      const targetRx = Math.max(sh.baseRadiusX, safeR + sh.clearance);
+      const targetRz = Math.max(sh.baseRadiusZ, safeR + sh.clearance * 0.88);
+      sh.curRadiusX += (targetRx - sh.curRadiusX) * shipLerp;
+      sh.curRadiusZ += (targetRz - sh.curRadiusZ) * shipLerp;
+
       const a = t * sh.speed + sh.phase;
-      const sx = boardCenter.x + sh.offsetX + Math.cos(a) * sh.radiusX;
-      const sz = boardCenter.z + sh.offsetZ + Math.sin(a) * sh.radiusZ;
-      const vx = -Math.sin(a) * sh.radiusX * sh.speed;
-      const vz = Math.cos(a) * sh.radiusZ * sh.speed;
+      const sx = boardCenter.x + Math.cos(a) * sh.curRadiusX;
+      const sz = boardCenter.z + Math.sin(a) * sh.curRadiusZ;
+      const vx = -Math.sin(a) * sh.curRadiusX * sh.speed;
+      const vz = Math.cos(a) * sh.curRadiusZ * sh.speed;
       sh.ship.position.set(sx, 0.02 + Math.sin(t * 1.45 + sh.phase) * 0.06, sz);
       sh.ship.rotation.y = Math.atan2(vx, vz);
       sh.ship.rotation.z = Math.sin(t * 1.15 + sh.phase) * 0.06;

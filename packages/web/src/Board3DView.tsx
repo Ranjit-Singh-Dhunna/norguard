@@ -24,7 +24,7 @@ import {
   makeCreatureBadgeSprite,
   makeCrispPillSprite,
 } from './scene3d/badges';
-import { buildLivingEnvironment, type AnimatedEnvHandle } from './scene3d/environment';
+import { buildLivingEnvironment, type AnimatedEnvHandle, type SafeArchipelagoBounds } from './scene3d/environment';
 import { buildCoastalEdgeTrim, buildSculptedCliffGeometry } from './scene3d/islandGeometry';
 import {
   attachBuildingBanner,
@@ -909,6 +909,7 @@ export function Board3DView({
   const prevBuildingKeysRef = useRef<Set<string> | null>(null);
   const boardCenterVecRef = useRef(new THREE.Vector3(2.5, 0, 2.5));
   const boardSpanRef = useRef(6);
+  const safeBoundsRef = useRef<SafeArchipelagoBounds>({ halfX: 3, halfZ: 3, maxRadius: 4.5 });
   const waterMaskUpdaterRef = useRef<
     ((coords: Array<{ x: number; y: number; w: number; h: number }>, cellSize: number) => void) | null
   >(null);
@@ -946,11 +947,16 @@ export function Board3DView({
       maxX = Math.max(maxX, pt.x + w);
       maxY = Math.max(maxY, pt.y + h);
     }
-    if (!Number.isFinite(minX)) return { x: 1, z: 1, span: 4 };
+    if (!Number.isFinite(minX)) return { x: 1, z: 1, span: 4, halfX: 2, halfZ: 2, maxRadius: 3 };
+    const halfX = ((maxX - minX) / 2) * CELL_SIZE;
+    const halfZ = ((maxY - minY) / 2) * CELL_SIZE;
     return {
       x: ((minX + maxX) / 2) * CELL_SIZE,
       z: ((minY + maxY) / 2) * CELL_SIZE,
       span: Math.max(maxX - minX, maxY - minY, 2) * CELL_SIZE,
+      halfX,
+      halfZ,
+      maxRadius: Math.hypot(halfX, halfZ),
     };
   }, [state.placedTiles, filteredGhosts]);
 
@@ -1362,8 +1368,8 @@ export function Board3DView({
         particles.setAmbientMode(mood.particleKind, mood.particleColor);
       }
 
-      // Living archipelago world & particle systems!
-      livingEnv.update(t, dt, bc);
+      // Living archipelago world & particle systems (ships & islands strictly stay outside placed tiles!)
+      livingEnv.update(t, dt, bc, safeBoundsRef.current);
       particles.update(t, dt, bc);
 
       // Emit fiery sparks over active battlefield!
@@ -1526,7 +1532,12 @@ export function Board3DView({
   useEffect(() => {
     boardCenterVecRef.current.set(boardCenter.x, 0, boardCenter.z);
     boardSpanRef.current = boardCenter.span;
-  }, [boardCenter.x, boardCenter.z, boardCenter.span]);
+    safeBoundsRef.current = {
+      halfX: boardCenter.halfX,
+      halfZ: boardCenter.halfZ,
+      maxRadius: boardCenter.maxRadius,
+    };
+  }, [boardCenter.x, boardCenter.z, boardCenter.span, boardCenter.halfX, boardCenter.halfZ, boardCenter.maxRadius]);
 
   // Only center the camera ONCE on initial load: never rip camera away when user pans/zooms!
   useEffect(() => {
