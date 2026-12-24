@@ -1,4 +1,5 @@
 import type {
+  AuthFeedback,
   FriendEntry,
   GameInvite,
   SocialProvider,
@@ -22,6 +23,11 @@ function pickColor(seed: string): string {
   return AVATAR_PALETTE[Math.abs(h) % AVATAR_PALETTE.length]!;
 }
 
+function getAppRedirectUrl(): string {
+  if (typeof window === 'undefined') return '';
+  return `${window.location.origin}${window.location.pathname}`;
+}
+
 async function readJsonSafe(res: Response): Promise<Record<string, unknown>> {
   const text = await res.text();
   if (!text) return {};
@@ -38,8 +44,8 @@ function extractApiError(data: Record<string, unknown>, fallback: string): strin
 }
 
 /**
- * Clean passwordless Supabase Auth (6-digit email OTP) + PostgREST client.
- * Zero passwords, zero broken email redirects, zero reset flows.
+ * Clean passwordless Supabase Auth (default email sign-in link — works on FREE default SMTP!)
+ * Zero passwords, zero tabs, zero reset flows, zero custom SMTP required.
  */
 export function createSupabaseSocialProvider(supabaseUrl: string, anonKey: string): SocialProvider {
   const baseUrl = supabaseUrl.trim().replace(/\/+$/, '');
@@ -47,6 +53,7 @@ export function createSupabaseSocialProvider(supabaseUrl: string, anonKey: strin
   const notify = () => listeners.forEach((fn) => fn());
 
   let pollTimer: number | null = null;
+  let authFeedback: AuthFeedback | null = null;
   let cachedProfileName: string | null = null;
 
   const ensureConfigValid = () => {
@@ -97,7 +104,88 @@ export function createSupabaseSocialProvider(supabaseUrl: string, anonKey: strin
     return session;
   };
 
+  const cleanUrlKeepRoom = () => {
+    if (typeof window === 'undefined') return;
+    const url = new URL(window.location.href);
+    url.hash = '';
+    for (const k of ['token_hash', 'type', 'code', 'error', 'error_code', 'error_description']) {
+      url.searchParams.delete(k);
+    }
+    const qs = url.searchParams.toString();
+    window.history.replaceState({}, document.title, `${url.pathname}${qs ? `?${qs}` : ''}`);
+  };
+
+  /** Completes sign-in automatically when the player clicks the email link! */
+  const parseAuthRedirect = async (): Promise<void> => {
+    if (typeof window === 'undefined') return;
+    const hashStr = window.location.hash.startsWith('#') ? window.location.hash.slice(1) : '';
+    const hashParams = new URLSearchParams(hashStr);
+    const queryParams = new URLSearchParams(window.location.search);
+
+    const errDesc = hashParams.get('error_description') || queryParams.get('error_description');
+    const errCode = hashParams.get('error') || queryParams.get('error');
+    if (errDesc || errCode) {
+      authFeedback = {
+        kind: 'err',
+        text: decodeURIComponent((errDesc || errCode || 'Sign-in link expired. Request a new one below.').replace(/\+/g, ' ')),
+      };
+      cleanUrlKeepRoom();
+      notify();
+      return;
+    }
+
+    const accessToken = hashParams.get('access_token');
+    const refreshToken = hashParams.get('refresh_token');
+    const expiresIn = Number(hashParams.get('expires_in') ?? '3600');
+    if (accessToken && refreshToken) {
+      try {
+        const res = await fetch(`${baseUrl}/auth/v1/user`, {
+          headers: { apikey: anonKey, Authorization: `Bearer ${accessToken}` },
+        });
+        if (res.ok) {
+          const user = (await res.json()) as StoredSession['user'];
+          if (user?.id) {
+            saveAuthResponse({ access_token: accessToken, refresh_token: refreshToken, expires_in: expiresIn, user });
+            authFeedback = { kind: 'ok', text: 'Signed in!' };
+          }
+        } else {
+          authFeedback = { kind: 'err', text: 'Sign-in link expired. Request a new link below.' };
+        }
+      } catch {
+        authFeedback = { kind: 'err', text: 'Could not complete sign-in. Please try again.' };
+      }
+      cleanUrlKeepRoom();
+      notify();
+      return;
+    }
+
+    const tokenHash = queryParams.get('token_hash');
+    const linkType = queryParams.get('type') || hashParams.get('type') || '';
+    if (tokenHash && linkType) {
+      try {
+        const res = await fetch(`${baseUrl}/auth/v1/verify`, {
+          method: 'POST',
+          headers: { apikey: anonKey, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token_hash: tokenHash, type: linkType }),
+        });
+        const data = await readJsonSafe(res);
+        if (res.ok && saveAuthResponse(data as Parameters<typeof saveAuthResponse>[0])) {
+          authFeedback = { kind: 'ok', text: 'Signed in!' };
+        } else {
+          authFeedback = { kind: 'err', text: extractApiError(data, 'Sign-in link expired. Request a new one below.') };
+        }
+      } catch {
+        authFeedback = { kind: 'err', text: 'Could not verify sign-in link. Please try again.' };
+      }
+      cleanUrlKeepRoom();
+      notify();
+    }
+  };
+
+  const pendingRedirectPromise = parseAuthRedirect();
+
   const getValidSession = async (): Promise<StoredSession | null> => {
+    await pendingRedirectPromise;
     const s = readSession();
     if (!s) return null;
     if (s.expires_at > Math.floor(Date.now() / 1000)) return s;
@@ -173,7 +261,6 @@ export function createSupabaseSocialProvider(supabaseUrl: string, anonKey: strin
     const token = session.access_token;
     const uid = session.user.id;
 
-    // Fetch own profile (auto-create if trigger didn't run)
     const meRows = await restFetch<Array<{ id: string; email: string; display_name: string; avatar_color?: string }>>(
       `profiles?id=eq.${encodeURIComponent(uid)}&select=id,email,display_name,avatar_color`,
       { method: 'GET', token },
@@ -200,7 +287,6 @@ export function createSupabaseSocialProvider(supabaseUrl: string, anonKey: strin
     if (isFreshName) me.needsNameSetup = true;
     cachedProfileName = me.displayName;
 
-    // Friendships involving me
     const fRows = await restFetch<Array<{
       id: string;
       requester_id: string;
@@ -240,7 +326,6 @@ export function createSupabaseSocialProvider(supabaseUrl: string, anonKey: strin
       else incomingRequests.push(entry);
     }
 
-    // Active incoming & outgoing game invites
     const nowIso = new Date().toISOString();
     const mapInvite = (r: {
       id: string;
@@ -282,60 +367,32 @@ export function createSupabaseSocialProvider(supabaseUrl: string, anonKey: strin
     };
   };
 
-  const requestEmailCode = async (email: string) => {
+  const sendSignInLink = async (email: string) => {
     ensureConfigValid();
     const cleanEmail = email.trim().toLowerCase();
     if (!cleanEmail || !cleanEmail.includes('@')) {
       throw new Error('Enter a valid email address.');
     }
-    const res = await fetch(`${baseUrl}/auth/v1/otp`, {
+    const redirectTo = getAppRedirectUrl();
+    const qs = redirectTo ? `?redirect_to=${encodeURIComponent(redirectTo)}` : '';
+    const res = await fetch(`${baseUrl}/auth/v1/otp${qs}`, {
       method: 'POST',
       headers: { apikey: anonKey, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         email: cleanEmail,
         create_user: true,
+        email_redirect_to: redirectTo,
       }),
     });
     const data = await readJsonSafe(res);
     if (!res.ok) {
-      const msg = extractApiError(data, 'Could not send sign-in code.');
+      const msg = extractApiError(data, 'Could not send sign-in link.');
       if (msg.toLowerCase().includes('rate') || res.status === 429) {
-        throw new Error('Please wait a minute before requesting another code.');
+        throw new Error('Please wait a minute before requesting another email.');
       }
       throw new Error(msg);
     }
-    return { message: `Sent a 6-digit code to ${cleanEmail}` };
-  };
-
-  const verifyEmailCode = async (email: string, code: string) => {
-    ensureConfigValid();
-    const cleanEmail = email.trim().toLowerCase();
-    const cleanCode = code.replace(/\D/g, '').trim();
-    if (cleanCode.length !== 6) {
-      throw new Error('Enter the full 6-digit code.');
-    }
-    const res = await fetch(`${baseUrl}/auth/v1/verify`, {
-      method: 'POST',
-      headers: { apikey: anonKey, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        email: cleanEmail,
-        token: cleanCode,
-        type: 'email',
-      }),
-    });
-    const data = await readJsonSafe(res);
-    if (!res.ok) {
-      const msg = extractApiError(data, 'Invalid or expired code.');
-      if (msg.toLowerCase().includes('expired') || msg.toLowerCase().includes('invalid')) {
-        throw new Error('Invalid or expired code. Double-check the 6 digits or request a new one.');
-      }
-      throw new Error(msg);
-    }
-    const session = saveAuthResponse(data as Parameters<typeof saveAuthResponse>[0]);
-    if (!session) throw new Error('Verification did not return a session. Please try again.');
-    const isNewUser = !session.user.user_metadata?.onboarded && !session.user.user_metadata?.display_name;
-    notify();
-    return { isNewUser };
+    return { message: `Check ${cleanEmail} and click the sign-in link!` };
   };
 
   const updateDisplayName = async (name: string) => {
@@ -344,7 +401,6 @@ export function createSupabaseSocialProvider(supabaseUrl: string, anonKey: strin
     const cleanName = name.trim().slice(0, 28);
     if (!cleanName) throw new Error('Enter a Viking name.');
 
-    // Update profile table + auth user metadata so it stays synced everywhere
     await Promise.all([
       restFetch(`profiles?id=eq.${encodeURIComponent(session.user.id)}`, {
         method: 'PATCH',
@@ -514,6 +570,12 @@ export function createSupabaseSocialProvider(supabaseUrl: string, anonKey: strin
     notify();
   };
 
+  const consumeAuthFeedback = () => {
+    const fb = authFeedback;
+    authFeedback = null;
+    return fb;
+  };
+
   const subscribe = (onChange: () => void) => {
     listeners.add(onChange);
     if (pollTimer === null && typeof window !== 'undefined') {
@@ -535,8 +597,8 @@ export function createSupabaseSocialProvider(supabaseUrl: string, anonKey: strin
   return {
     mode: 'supabase',
     getSnapshot,
-    requestEmailCode,
-    verifyEmailCode,
+    consumeAuthFeedback,
+    sendSignInLink,
     updateDisplayName,
     signOut,
     addFriendByEmail,

@@ -119,6 +119,11 @@ export function App() {
     try {
       const snap = await socialProvider.getSnapshot();
       setSocialSnap(snap);
+      const feedback = socialProvider.consumeAuthFeedback();
+      if (feedback) {
+        setSocialAuthNotice(feedback);
+        setShowFriends(true);
+      }
     } catch {
       // ignore transient network errors
     }

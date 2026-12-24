@@ -34,9 +34,8 @@ export function FriendsDrawer({
   onAcceptInvite,
   onDeclineInvite,
 }: FriendsDrawerProps) {
-  const [step, setStep] = useState<'email' | 'code'>('email');
+  const [sentToEmail, setSentToEmail] = useState<string | null>(null);
   const [email, setEmail] = useState('');
-  const [code, setCode] = useState('');
   const [vikingName, setVikingName] = useState(defaultDisplayName?.trim() || '');
   const [editingName, setEditingName] = useState(false);
   const [friendEmail, setFriendEmail] = useState('');
@@ -70,15 +69,6 @@ export function FriendsDrawer({
     } finally {
       setBusy(false);
     }
-  };
-
-  const handleVerifyCode = (digits: string) => {
-    if (busy || digits.length !== 6) return;
-    void run(async () => {
-      await provider.verifyEmailCode(email, digits);
-      setCode('');
-      setStep('email');
-    });
   };
 
   const copyInviteLink = async (roomCode: string) => {
@@ -371,7 +361,7 @@ export function FriendsDrawer({
     );
   }
 
-  // Signed-out: effortless 2-step Passwordless 6-digit Email Code
+  // Signed-out: single effortless passwordless email sign-in link (works on free default Supabase SMTP!)
   return (
     <div className="modal-backdrop" style={{ zIndex: 85 }} onClick={onClose}>
       <div className="friends-drawer" onClick={(e) => e.stopPropagation()}>
@@ -384,23 +374,22 @@ export function FriendsDrawer({
 
         {statusMsg && <div className={`friends-notice ${statusMsg.kind}`}>{statusMsg.text}</div>}
 
-        {step === 'email' ? (
+        {!sentToEmail ? (
           <form
             className="friends-auth-body"
             onSubmit={(e) => {
               e.preventDefault();
               if (busy || !email.trim()) return;
               void run(async () => {
-                const res = await provider.requestEmailCode(email);
-                setStep('code');
-                setCode('');
-                setCooldown(30);
+                const res = await provider.sendSignInLink(email);
+                setSentToEmail(email.trim().toLowerCase());
+                setCooldown(45);
                 return res.message;
               });
             }}
           >
             <p className="friends-hint">
-              Enter your email to get a 6-digit sign-in code. No password needed.
+              Enter your email to get a one-click sign-in link. No password needed.
             </p>
             <input
               type="email"
@@ -411,55 +400,24 @@ export function FriendsDrawer({
               onChange={(e) => setEmail(e.target.value)}
             />
             <button type="submit" className="primary friends-submit" disabled={busy || !email.trim()}>
-              {busy ? 'Sending…' : 'Send Code'}
+              {busy ? 'Sending…' : 'Send Sign-In Link'}
             </button>
           </form>
         ) : (
-          <form
-            className="friends-auth-body"
-            onSubmit={(e) => {
-              e.preventDefault();
-              handleVerifyCode(code);
-            }}
-          >
+          <div className="friends-auth-body">
             <p className="friends-hint">
-              Type the 6-digit code sent to <strong>{email.trim().toLowerCase()}</strong>.
+              We sent a sign-in link to <strong>{sentToEmail}</strong>. Open it to jump right in.
             </p>
-            <input
-              type="text"
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              autoFocus
-              className="friends-otp-input"
-              placeholder="000000"
-              maxLength={6}
-              value={code}
-              onChange={(e) => {
-                const digits = e.target.value.replace(/\D/g, '').slice(0, 6);
-                setCode(digits);
-                if (digits.length === 6) {
-                  handleVerifyCode(digits);
-                }
-              }}
-            />
-            <button
-              type="submit"
-              className="primary friends-submit"
-              disabled={busy || code.length !== 6}
-            >
-              {busy ? 'Verifying…' : 'Verify & Sign In'}
-            </button>
             <div className="friends-otp-links">
               <button
                 type="button"
                 className="friends-text-link"
                 onClick={() => {
-                  setStep('email');
-                  setCode('');
+                  setSentToEmail(null);
                   setStatusMsg(null);
                 }}
               >
-                Change email
+                Use different email
               </button>
               <button
                 type="button"
@@ -467,16 +425,16 @@ export function FriendsDrawer({
                 disabled={busy || cooldown > 0}
                 onClick={() => {
                   void run(async () => {
-                    const res = await provider.requestEmailCode(email);
-                    setCooldown(30);
+                    const res = await provider.sendSignInLink(sentToEmail);
+                    setCooldown(45);
                     return res.message;
                   });
                 }}
               >
-                {cooldown > 0 ? `Resend in ${cooldown}s` : 'Resend code'}
+                {cooldown > 0 ? `Resend in ${cooldown}s` : 'Resend link'}
               </button>
             </div>
-          </form>
+          </div>
         )}
       </div>
     </div>

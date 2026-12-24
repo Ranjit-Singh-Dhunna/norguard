@@ -106,17 +106,14 @@ export function createLocalSocialProvider(): SocialProvider {
   return {
     mode: 'local',
     getSnapshot,
-    async requestEmailCode(email) {
+    consumeAuthFeedback() {
+      return null;
+    },
+    async sendSignInLink(email) {
       const cleanEmail = email.trim().toLowerCase();
       if (!cleanEmail || !cleanEmail.includes('@')) throw new Error('Enter a valid email address.');
-      return { message: 'Demo mode: enter 123456 to sign in.' };
-    },
-    async verifyEmailCode(email, code) {
-      const cleanEmail = email.trim().toLowerCase();
-      if (code.replace(/\D/g, '') !== '123456') throw new Error('Demo mode code is 123456.');
       const db = readDb();
       let acc = db.accounts.find((a) => a.email === cleanEmail);
-      let isNewUser = false;
       if (!acc) {
         acc = {
           id: makeId(),
@@ -127,11 +124,10 @@ export function createLocalSocialProvider(): SocialProvider {
         };
         db.accounts.push(acc);
         writeDb(db);
-        isNewUser = true;
       }
       window.sessionStorage.setItem(SESSION_KEY, acc.id);
       notify();
-      return { isNewUser };
+      return { message: 'Signed in!' };
     },
     async updateDisplayName(name) {
       const cleanName = name.trim().slice(0, 28);

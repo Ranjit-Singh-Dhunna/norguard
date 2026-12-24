@@ -41,8 +41,8 @@ export interface SocialSnapshot {
 export interface SocialProvider {
   readonly mode: 'supabase' | 'local';
   getSnapshot(): Promise<SocialSnapshot>;
-  requestEmailCode(email: string): Promise<{ message: string }>;
-  verifyEmailCode(email: string, code: string): Promise<{ isNewUser: boolean }>;
+  consumeAuthFeedback(): AuthFeedback | null;
+  sendSignInLink(email: string): Promise<{ message: string }>;
   updateDisplayName(name: string): Promise<void>;
   signOut(): Promise<void>;
   addFriendByEmail(email: string): Promise<{ message: string }>;
