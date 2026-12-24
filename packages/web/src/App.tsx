@@ -17,12 +17,14 @@ import { BattleOverlay } from './BattleOverlay';
 import { Board3DView } from './Board3DView';
 import { BoardView, TileMiniPreview } from './BoardView';
 import { ClanDraft } from './ClanDraft';
+import { FriendsDrawer } from './FriendsDrawer';
 import { GuideModal } from './GuideModal';
 import { FameIcon, FoodIcon, StoneIcon, SwordsIcon, WoodIcon } from './Icons';
 import { LandingBackdrop3D } from './LandingBackdrop3D';
 import { NordicCard } from './NordicCard';
 import { YearSummaryModal, type CreatureReplayState } from './YearSummaryModal';
 import { getModelSprite } from './modelSprites';
+import { getSocialProvider, type SocialSnapshot } from './social';
 
 const ModelViewer3D = lazy(() => import('./ModelViewer3D'));
 
@@ -94,7 +96,45 @@ export function App() {
   const [serverUrl, setServerUrl] = useState<string>(getInitialServerUrl);
   const [connStatus, setConnStatus] = useState<'idle' | 'connecting' | 'connected'>('idle');
   const [onlineName, setOnlineName] = useState('');
-  const [joinCode, setJoinCode] = useState('');
+  const [joinCode, setJoinCode] = useState(() => {
+    if (typeof window === 'undefined') return '';
+    return (new URLSearchParams(window.location.search).get('room') ?? '').trim().toUpperCase();
+  });
+  const [showFriends, setShowFriends] = useState(false);
+  const socialProvider = useMemo(() => getSocialProvider(), []);
+  const [socialSnap, setSocialSnap] = useState<SocialSnapshot>({
+    mode: socialProvider.mode,
+    user: null,
+    friends: [],
+    incomingRequests: [],
+    outgoingRequests: [],
+    incomingInvites: [],
+  });
+  const pendingInviteCodeRef = useRef<string | null>(null);
+  const pendingInviteRecipientRef = useRef<string | null>(null);
+
+  const refreshSocial = async () => {
+    try {
+      const snap = await socialProvider.getSnapshot();
+      setSocialSnap(snap);
+    } catch {
+      // ignore transient network errors
+    }
+  };
+
+  useEffect(() => {
+    void refreshSocial();
+    return socialProvider.subscribe(() => {
+      void refreshSocial();
+    });
+  }, [socialProvider]);
+
+  // Autofill name from signed-in email profile if blank
+  useEffect(() => {
+    if (socialSnap.user && !onlineName.trim()) {
+      setOnlineName(socialSnap.user.displayName);
+    }
+  }, [socialSnap.user]);
   const [onlineLobby, setOnlineLobby] = useState<OnlineLobby | null>(null);
   const [onlineView, setOnlineView] = useState<ProjectedGameState | null>(null);
   const [onlinePlayerId, setOnlinePlayerId] = useState<string | null>(null);
@@ -276,6 +316,14 @@ export function App() {
         setOnlinePlayerId(msg.playerId);
         // sessionStorage is per-tab so two tabs on localhost can join as distinct players!
         sessionStorage.setItem(`norguard_token_${msg.code}`, msg.token);
+        if (pendingInviteRecipientRef.current) {
+          const recipientId = pendingInviteRecipientRef.current;
+          pendingInviteRecipientRef.current = null;
+          void socialProvider.sendGameInvite(recipientId, msg.code).then(refreshSocial);
+        }
+        if (pendingInviteCodeRef.current === msg.code) {
+          pendingInviteCodeRef.current = null;
+        }
       } else if (msg.type === 'LOBBY') {
         setOnlineLobby(msg.lobby);
       } else if (msg.type === 'STATE') {
@@ -427,11 +475,103 @@ export function App() {
     );
   }
 
+  const handleInviteFriend = async (recipientId: string, _friendName: string) => {
+    if (onlineLobby?.code) {
+      await socialProvider.sendGameInvite(recipientId, onlineLobby.code);
+      return;
+    }
+    // Not in a room yet: auto-create one and dispatch invite immediately on JOINED!
+    pendingInviteRecipientRef.current = recipientId;
+    const hostName = onlineName.trim() || socialSnap.user?.displayName || 'Player 1';
+    connectAndSend({ type: 'CREATE_ROOM', name: hostName });
+  };
+
+  const handleAcceptInvite = async (inviteId: string, roomCode: string) => {
+    await socialProvider.respondGameInvite(inviteId, 'accepted');
+    const code = roomCode.trim().toUpperCase();
+    const nameToUse = onlineName.trim() || socialSnap.user?.displayName || '';
+    setJoinCode(code);
+    setShowFriends(false);
+    pendingInviteCodeRef.current = code;
+    connectAndSend({
+      type: 'JOIN_ROOM',
+      code,
+      name: nameToUse,
+      token: sessionStorage.getItem(`norguard_token_${code}`) ?? undefined,
+    });
+  };
+
+  const handleDeclineInvite = async (inviteId: string) => {
+    await socialProvider.respondGameInvite(inviteId, 'declined');
+  };
+
+  const socialBadgeCount = socialSnap.incomingInvites.length + socialSnap.incomingRequests.length;
+
   // Pure aesthetic Nordic landing page over live sunlit sea, ships & fjord backdrop!
   if (!view) {
     return (
       <div className="lobby-screen pure-nordic">
         <LandingBackdrop3D />
+        {showGuide && <GuideModal onClose={() => setShowGuide(false)} />}
+        {showFriends && (
+          <FriendsDrawer
+            provider={socialProvider}
+            snapshot={socialSnap}
+            activeRoomCode={onlineLobby?.code ?? null}
+            onClose={() => setShowFriends(false)}
+            onRefresh={refreshSocial}
+            onInviteFriend={handleInviteFriend}
+            onAcceptInvite={handleAcceptInvite}
+            onDeclineInvite={handleDeclineInvite}
+          />
+        )}
+
+        {/* Top-right landing bar: Friends tab (left of i button) + i Guide button */}
+        <div className="landing-top-right">
+          <button
+            className={`landing-pill-btn ${showFriends ? 'active' : ''}`}
+            onClick={() => setShowFriends((v) => !v)}
+            title="Friends & Invites"
+          >
+            Friends
+            {socialBadgeCount > 0 && <span className="friends-badge-dot">{socialBadgeCount}</span>}
+          </button>
+          <button
+            className="landing-pill-btn guide-i-btn"
+            onClick={() => setShowGuide(true)}
+            title="Game Guide & Rules"
+          >
+            i
+          </button>
+        </div>
+
+        {/* Live incoming invite toast when Friends drawer is closed */}
+        {!showFriends && socialSnap.incomingInvites[0] && (
+          <div className="invite-live-toast">
+            <div>
+              <strong>{socialSnap.incomingInvites[0].senderName}</strong> invited you to Room{' '}
+              <b>{socialSnap.incomingInvites[0].roomCode}</b>
+            </div>
+            <button
+              className="primary"
+              onClick={() =>
+                void handleAcceptInvite(
+                  socialSnap.incomingInvites[0]!.id,
+                  socialSnap.incomingInvites[0]!.roomCode,
+                )
+              }
+            >
+              Join
+            </button>
+            <button
+              onClick={() => void handleDeclineInvite(socialSnap.incomingInvites[0]!.id)}
+              title="Dismiss"
+            >
+              ×
+            </button>
+          </div>
+        )}
+
         {errorMsg && <div className="error-toast">{errorMsg}</div>}
         <div className="lobby-card pure-nordic-card" style={{ position: 'relative', zIndex: 2 }}>
           <div className="lobby-header pure-nordic-head">
