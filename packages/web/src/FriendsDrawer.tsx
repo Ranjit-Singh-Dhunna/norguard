@@ -1,13 +1,15 @@
-import { useState } from 'react';
-import type { SocialProvider, SocialSnapshot } from './social';
+import { useEffect, useState } from 'react';
+import type { AuthFeedback, SocialProvider, SocialSnapshot } from './social';
 
 interface FriendsDrawerProps {
   provider: SocialProvider;
   snapshot: SocialSnapshot;
   activeRoomCode: string | null;
+  initialNotice?: AuthFeedback | null;
+  onClearInitialNotice?: () => void;
   onClose: () => void;
   onRefresh: () => Promise<void>;
-  onInviteFriend: (recipientId: string, friendName: string) => Promise<void>;
+  onInviteFriend: (recipientId: string, friendName: string) => Promise<string | void>;
   onAcceptInvite: (inviteId: string, roomCode: string) => Promise<void>;
   onDeclineInvite: (inviteId: string) => Promise<void>;
 }
@@ -16,6 +18,8 @@ export function FriendsDrawer({
   provider,
   snapshot,
   activeRoomCode,
+  initialNotice,
+  onClearInitialNotice,
   onClose,
   onRefresh,
   onInviteFriend,
@@ -28,7 +32,16 @@ export function FriendsDrawer({
   const [displayName, setDisplayName] = useState('');
   const [friendEmail, setFriendEmail] = useState('');
   const [busy, setBusy] = useState(false);
-  const [statusMsg, setStatusMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const [needsConfirmEmail, setNeedsConfirmEmail] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
+  const [statusMsg, setStatusMsg] = useState<AuthFeedback | null>(initialNotice ?? null);
+
+  useEffect(() => {
+    if (initialNotice) {
+      setStatusMsg(initialNotice);
+      onClearInitialNotice?.();
+    }
+  }, [initialNotice]);
 
   const run = async (fn: () => Promise<string | void>) => {
     setBusy(true);
@@ -38,14 +51,40 @@ export function FriendsDrawer({
       await onRefresh();
       if (okMsg) setStatusMsg({ kind: 'ok', text: okMsg });
     } catch (err) {
-      setStatusMsg({ kind: 'err', text: err instanceof Error ? err.message : 'Something went wrong.' });
+      const text = err instanceof Error ? err.message : 'Something went wrong.';
+      if (text.toLowerCase().includes('not confirmed')) {
+        setNeedsConfirmEmail(true);
+      }
+      setStatusMsg({ kind: 'err', text });
     } finally {
       setBusy(false);
     }
   };
 
-  // When signed in: sleek floating top-right panel (same style/position as Log drawer, no blocking backdrop!)
+  const copyInviteLink = async (roomCode: string) => {
+    const link = `${window.location.origin}${window.location.pathname}?room=${encodeURIComponent(roomCode)}`;
+    try {
+      await navigator.clipboard.writeText(link);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = link;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+    }
+    setCopiedLink(true);
+    window.setTimeout(() => setCopiedLink(false), 1800);
+  };
+
+  // Signed in: floating top-right panel matching the in-game Log drawer
   if (snapshot.user) {
+    const pendingInviteIds = new Set(
+      snapshot.outgoingInvites
+        .filter((inv) => !activeRoomCode || inv.roomCode === activeRoomCode)
+        .map((inv) => inv.recipientId),
+    );
+
     return (
       <div className="friends-floating-drawer">
         <div className="friends-head">
@@ -111,7 +150,18 @@ export function FriendsDrawer({
           {/* Add Friend by Email */}
           <div className="friends-section">
             <div className="friends-sec-title">Add Friend</div>
-            <div className="friends-add-row">
+            <form
+              className="friends-add-row"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (busy || !friendEmail.trim()) return;
+                void run(async () => {
+                  const res = await provider.addFriendByEmail(friendEmail);
+                  setFriendEmail('');
+                  return res.message;
+                });
+              }}
+            >
               <input
                 type="email"
                 placeholder="Friend's email"
@@ -119,19 +169,13 @@ export function FriendsDrawer({
                 onChange={(e) => setFriendEmail(e.target.value)}
               />
               <button
+                type="submit"
                 className="primary"
                 disabled={busy || !friendEmail.trim()}
-                onClick={() =>
-                  run(async () => {
-                    await provider.addFriendByEmail(friendEmail);
-                    setFriendEmail('');
-                    return 'Friend request sent!';
-                  })
-                }
               >
                 Add
               </button>
-            </div>
+            </form>
           </div>
 
           {/* Incoming Friend Requests */}
@@ -163,46 +207,62 @@ export function FriendsDrawer({
           {/* Accepted Friends List */}
           <div className="friends-section">
             <div className="friends-sec-title">
-              Your Friends ({snapshot.friends.length})
-              {activeRoomCode && <span className="friends-room-pill">Room {activeRoomCode}</span>}
+              <span>Your Friends ({snapshot.friends.length})</span>
+              {activeRoomCode && (
+                <button
+                  type="button"
+                  className="friends-copy-link-btn"
+                  onClick={() => void copyInviteLink(activeRoomCode)}
+                  title={`Copy shareable invite link for Room ${activeRoomCode}`}
+                >
+                  {copiedLink ? '✓ Link Copied' : `Room ${activeRoomCode} · Link`}
+                </button>
+              )}
             </div>
             {snapshot.friends.length === 0 ? (
               <div className="friends-empty">No friends added yet.</div>
             ) : (
-              snapshot.friends.map((fr) => (
-                <div key={fr.friendshipId} className="friends-item">
-                  <div
-                    className="friends-avatar small"
-                    style={{ background: fr.user.avatarColor }}
-                  >
-                    {fr.user.displayName.slice(0, 1).toUpperCase()}
-                  </div>
-                  <div className="friends-item-info">
-                    <strong>{fr.user.displayName}</strong>
-                    <span>{fr.user.email}</span>
-                  </div>
-                  <div className="friends-item-actions">
-                    <button
-                      className="primary"
-                      disabled={busy}
-                      onClick={() =>
-                        run(async () => {
-                          await onInviteFriend(fr.user.id, fr.user.displayName);
-                          return `Invited ${fr.user.displayName}!`;
-                        })
-                      }
+              snapshot.friends.map((fr) => {
+                const alreadyInvited = Boolean(activeRoomCode && pendingInviteIds.has(fr.user.id));
+                return (
+                  <div key={fr.friendshipId} className="friends-item">
+                    <div
+                      className="friends-avatar small"
+                      style={{ background: fr.user.avatarColor }}
                     >
-                      Invite
-                    </button>
-                    <button
-                      title="Remove friend"
-                      onClick={() => run(() => provider.removeFriend(fr.friendshipId))}
-                    >
-                      ×
-                    </button>
+                      {fr.user.displayName.slice(0, 1).toUpperCase()}
+                    </div>
+                    <div className="friends-item-info">
+                      <strong>{fr.user.displayName}</strong>
+                      <span>{fr.user.email}</span>
+                    </div>
+                    <div className="friends-item-actions">
+                      {alreadyInvited ? (
+                        <span className="friends-invited-pill">Invited</span>
+                      ) : (
+                        <button
+                          className="primary"
+                          disabled={busy}
+                          onClick={() =>
+                            run(async () => {
+                              const msg = await onInviteFriend(fr.user.id, fr.user.displayName);
+                              return msg || `Invited ${fr.user.displayName}!`;
+                            })
+                          }
+                        >
+                          Invite
+                        </button>
+                      )}
+                      <button
+                        title="Remove friend"
+                        onClick={() => run(() => provider.removeFriend(fr.friendshipId))}
+                      >
+                        ×
+                      </button>
+                    </div>
                   </div>
-                </div>
-              ))
+                );
+              })
             )}
           </div>
 
@@ -215,7 +275,10 @@ export function FriendsDrawer({
                     <strong>{req.user.displayName}</strong>
                     <span>Pending</span>
                   </div>
-                  <button onClick={() => run(() => provider.removeFriend(req.friendshipId))}>
+                  <button
+                    className="friends-link-btn"
+                    onClick={() => run(() => provider.removeFriend(req.friendshipId))}
+                  >
                     Cancel
                   </button>
                 </div>
@@ -244,19 +307,35 @@ export function FriendsDrawer({
           </div>
         )}
 
-        <div className="friends-auth-body">
+        <form
+          className="friends-auth-body"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (busy || !email.trim() || password.length < 6) return;
+            void run(async () => {
+              if (authTab === 'signup') {
+                const res = await provider.signUpWithEmail(email, password, displayName);
+                if (res.needsEmailConfirm) setNeedsConfirmEmail(true);
+                return res.message ?? 'Account created!';
+              }
+              await provider.signInWithEmail(email, password);
+            });
+          }}
+        >
           <p className="friends-hint">
             Sign in with email to add friends and send instant game invites.
           </p>
 
           <div className="friends-tabs">
             <button
+              type="button"
               className={authTab === 'signin' ? 'active' : ''}
               onClick={() => { setAuthTab('signin'); setStatusMsg(null); }}
             >
               Sign In
             </button>
             <button
+              type="button"
               className={authTab === 'signup' ? 'active' : ''}
               onClick={() => { setAuthTab('signup'); setStatusMsg(null); }}
             >
@@ -268,6 +347,7 @@ export function FriendsDrawer({
             <input
               type="text"
               placeholder="Display Name"
+              autoComplete="name"
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
             />
@@ -275,34 +355,45 @@ export function FriendsDrawer({
           <input
             type="email"
             placeholder="Email address"
+            autoComplete="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
           />
           <input
             type="password"
             placeholder="Password (min 6 chars)"
+            autoComplete={authTab === 'signup' ? 'new-password' : 'current-password'}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
           />
 
           <button
+            type="submit"
             className="primary friends-submit"
             disabled={busy || !email.trim() || password.length < 6}
-            onClick={() =>
-              run(async () => {
-                if (authTab === 'signup') {
-                  const res = await provider.signUpWithEmail(email, password, displayName);
-                  return res.message ?? 'Account created!';
-                }
-                await provider.signInWithEmail(email, password);
-              })
-            }
           >
             {busy ? 'Please wait…' : authTab === 'signup' ? 'Create Account' : 'Sign In'}
           </button>
 
+          {snapshot.mode === 'supabase' && needsConfirmEmail && (
+            <button
+              type="button"
+              className="friends-magic-btn"
+              disabled={busy || !email.trim()}
+              onClick={() =>
+                run(async () => {
+                  const res = await provider.resendConfirmation(email);
+                  return res.message;
+                })
+              }
+            >
+              Resend Confirmation Email
+            </button>
+          )}
+
           {snapshot.mode === 'supabase' && (
             <button
+              type="button"
               className="friends-magic-btn"
               disabled={busy || !email.trim()}
               onClick={() =>
@@ -315,7 +406,7 @@ export function FriendsDrawer({
               Send Email Login Link
             </button>
           )}
-        </div>
+        </form>
       </div>
     </div>
   );

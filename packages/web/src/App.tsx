@@ -24,7 +24,7 @@ import { LandingBackdrop3D } from './LandingBackdrop3D';
 import { NordicCard } from './NordicCard';
 import { YearSummaryModal, type CreatureReplayState } from './YearSummaryModal';
 import { getModelSprite } from './modelSprites';
-import { getSocialProvider, type SocialSnapshot } from './social';
+import { getSocialProvider, type AuthFeedback, type SocialSnapshot } from './social';
 
 const ModelViewer3D = lazy(() => import('./ModelViewer3D'));
 
@@ -101,6 +101,7 @@ export function App() {
     return (new URLSearchParams(window.location.search).get('room') ?? '').trim().toUpperCase();
   });
   const [showFriends, setShowFriends] = useState(false);
+  const [socialAuthNotice, setSocialAuthNotice] = useState<AuthFeedback | null>(null);
   const socialProvider = useMemo(() => getSocialProvider(), []);
   const [socialSnap, setSocialSnap] = useState<SocialSnapshot>({
     mode: socialProvider.mode,
@@ -109,14 +110,20 @@ export function App() {
     incomingRequests: [],
     outgoingRequests: [],
     incomingInvites: [],
+    outgoingInvites: [],
   });
   const pendingInviteCodeRef = useRef<string | null>(null);
-  const pendingInviteRecipientRef = useRef<string | null>(null);
+  const pendingInviteRecipientRef = useRef<{ id: string; name: string } | null>(null);
 
   const refreshSocial = async () => {
     try {
       const snap = await socialProvider.getSnapshot();
       setSocialSnap(snap);
+      const feedback = socialProvider.consumeAuthFeedback();
+      if (feedback) {
+        setSocialAuthNotice(feedback);
+        setShowFriends(true);
+      }
     } catch {
       // ignore transient network errors
     }
@@ -317,9 +324,17 @@ export function App() {
         // sessionStorage is per-tab so two tabs on localhost can join as distinct players!
         sessionStorage.setItem(`norguard_token_${msg.code}`, msg.token);
         if (pendingInviteRecipientRef.current) {
-          const recipientId = pendingInviteRecipientRef.current;
+          const target = pendingInviteRecipientRef.current;
           pendingInviteRecipientRef.current = null;
-          void socialProvider.sendGameInvite(recipientId, msg.code).then(refreshSocial);
+          void socialProvider
+            .sendGameInvite(target.id, msg.code)
+            .then(() => {
+              setSocialAuthNotice({ kind: 'ok', text: `Invited ${target.name} to Room ${msg.code}!` });
+              return refreshSocial();
+            })
+            .catch((err) => {
+              showError(err instanceof Error ? err.message : 'Failed to send invite.');
+            });
         }
         if (pendingInviteCodeRef.current === msg.code) {
           pendingInviteCodeRef.current = null;
@@ -475,15 +490,16 @@ export function App() {
     );
   }
 
-  const handleInviteFriend = async (recipientId: string, _friendName: string) => {
+  const handleInviteFriend = async (recipientId: string, friendName: string): Promise<string> => {
     if (onlineLobby?.code) {
       await socialProvider.sendGameInvite(recipientId, onlineLobby.code);
-      return;
+      return `Invited ${friendName} to Room ${onlineLobby.code}!`;
     }
-    // Not in a room yet: auto-create one and dispatch invite immediately on JOINED!
-    pendingInviteRecipientRef.current = recipientId;
+    // Not in a room yet: auto-create one and dispatch invite as soon as JOINED arrives
+    pendingInviteRecipientRef.current = { id: recipientId, name: friendName };
     const hostName = onlineName.trim() || socialSnap.user?.displayName || 'Player 1';
     connectAndSend({ type: 'CREATE_ROOM', name: hostName });
+    return `Creating room and inviting ${friendName}…`;
   };
 
   const handleAcceptInvite = async (inviteId: string, roomCode: string) => {
@@ -518,6 +534,8 @@ export function App() {
             provider={socialProvider}
             snapshot={socialSnap}
             activeRoomCode={onlineLobby?.code ?? null}
+            initialNotice={socialAuthNotice}
+            onClearInitialNotice={() => setSocialAuthNotice(null)}
             onClose={() => setShowFriends(false)}
             onRefresh={refreshSocial}
             onInviteFriend={handleInviteFriend}

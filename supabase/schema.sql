@@ -1,7 +1,7 @@
 -- =============================================================================
 -- Norguard Scalable Social Schema (Supabase Postgres Free Tier)
 -- Supports Email Auth, Friends, Friend Requests & Live Game Invites with RLS.
--- Paste this into Supabase SQL Editor -> Run.
+-- Paste this into Supabase SQL Editor -> Run. Safe to re-run (idempotent).
 -- =============================================================================
 
 create extension if not exists pgcrypto;
@@ -20,18 +20,20 @@ create index if not exists idx_profiles_email_lower on public.profiles (lower(em
 
 alter table public.profiles enable row level security;
 
--- Any authenticated user can look up profiles (needed to add friends by email)
+drop policy if exists "profiles_select_authenticated" on public.profiles;
 create policy "profiles_select_authenticated"
   on public.profiles for select
   to authenticated
   using (true);
 
+drop policy if exists "profiles_update_own" on public.profiles;
 create policy "profiles_update_own"
   on public.profiles for update
   to authenticated
   using (auth.uid() = id)
   with check (auth.uid() = id);
 
+drop policy if exists "profiles_insert_own" on public.profiles;
 create policy "profiles_insert_own"
   on public.profiles for insert
   to authenticated
@@ -54,6 +56,7 @@ begin
   values (new.id, lower(new.email), fallback_name)
   on conflict (id) do update
     set email = excluded.email,
+        display_name = coalesce(nullif(public.profiles.display_name, ''), excluded.display_name),
         last_seen_at = now();
   return new;
 end;
@@ -84,21 +87,25 @@ create index if not exists idx_friendships_addressee on public.friendships (addr
 
 alter table public.friendships enable row level security;
 
+drop policy if exists "friendships_select_participant" on public.friendships;
 create policy "friendships_select_participant"
   on public.friendships for select
   to authenticated
   using (auth.uid() = requester_id or auth.uid() = addressee_id);
 
+drop policy if exists "friendships_insert_requester" on public.friendships;
 create policy "friendships_insert_requester"
   on public.friendships for insert
   to authenticated
   with check (auth.uid() = requester_id and status = 'pending');
 
+drop policy if exists "friendships_update_participant" on public.friendships;
 create policy "friendships_update_participant"
   on public.friendships for update
   to authenticated
   using (auth.uid() = addressee_id or auth.uid() = requester_id);
 
+drop policy if exists "friendships_delete_participant" on public.friendships;
 create policy "friendships_delete_participant"
   on public.friendships for delete
   to authenticated
@@ -120,28 +127,44 @@ create table if not exists public.game_invites (
 create index if not exists idx_game_invites_recipient
   on public.game_invites (recipient_id, status, expires_at);
 
+create index if not exists idx_game_invites_sender
+  on public.game_invites (sender_id, status, expires_at);
+
 alter table public.game_invites enable row level security;
 
+drop policy if exists "invites_select_participant" on public.game_invites;
 create policy "invites_select_participant"
   on public.game_invites for select
   to authenticated
   using (auth.uid() = sender_id or auth.uid() = recipient_id);
 
+drop policy if exists "invites_insert_sender" on public.game_invites;
 create policy "invites_insert_sender"
   on public.game_invites for insert
   to authenticated
   with check (auth.uid() = sender_id);
 
+drop policy if exists "invites_update_recipient" on public.game_invites;
 create policy "invites_update_recipient"
   on public.game_invites for update
   to authenticated
   using (auth.uid() = recipient_id or auth.uid() = sender_id);
 
+drop policy if exists "invites_delete_participant" on public.game_invites;
 create policy "invites_delete_participant"
   on public.game_invites for delete
   to authenticated
   using (auth.uid() = sender_id or auth.uid() = recipient_id);
 
 -- Enable Realtime broadcasts on friendships & game_invites (free tier supported)
-alter publication supabase_realtime add table public.friendships;
-alter publication supabase_realtime add table public.game_invites;
+do $$
+begin
+  alter publication supabase_realtime add table public.friendships;
+exception when duplicate_object then null;
+end $$;
+
+do $$
+begin
+  alter publication supabase_realtime add table public.game_invites;
+exception when duplicate_object then null;
+end $$;

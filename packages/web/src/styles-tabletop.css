@@ -2082,6 +2082,35 @@ body {
   letter-spacing: 0.04em;
 }
 
+.friends-copy-link-btn {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #dfd0a8;
+  border: 1px solid #b58d35;
+  color: #4f3406;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  text-transform: none;
+  cursor: pointer;
+}
+
+.friends-copy-link-btn:hover:not(:disabled) {
+  background: #e9dcba !important;
+  border-color: #8f6b18 !important;
+  color: #362203 !important;
+}
+
+.friends-invited-pill {
+  padding: 4px 9px;
+  border-radius: 8px;
+  background: #cfe3d5;
+  border: 1px solid #5a9470;
+  color: #164429;
+  font-size: 11px;
+  font-weight: 800;
+}
+
 .friends-add-row {
   display: flex;
   gap: 8px;

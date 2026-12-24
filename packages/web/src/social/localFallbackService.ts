@@ -43,8 +43,7 @@ function makeId(): string {
 
 /**
  * Local preview fallback (used ONLY when VITE_SUPABASE_URL is not configured yet).
- * Syncs across browser tabs via BroadcastChannel + localStorage so you can test
- * email login, adding friends, accepting requests & live invites immediately!
+ * Syncs across browser tabs via BroadcastChannel + localStorage.
  */
 export function createLocalSocialProvider(): SocialProvider {
   const listeners = new Set<() => void>();
@@ -74,7 +73,7 @@ export function createLocalSocialProvider(): SocialProvider {
   };
 
   const readUid = (): string | null => {
-    // sessionStorage is per-tab so 2 tabs can log in as 2 different friends!
+    // sessionStorage is per-tab so 2 tabs can log in as 2 different friends
     return window.sessionStorage.getItem(SESSION_KEY);
   };
 
@@ -90,7 +89,15 @@ export function createLocalSocialProvider(): SocialProvider {
     const uid = readUid();
     const me = uid ? db.accounts.find((a) => a.id === uid) ?? null : null;
     if (!me) {
-      return { mode: 'local', user: null, friends: [], incomingRequests: [], outgoingRequests: [], incomingInvites: [] };
+      return {
+        mode: 'local',
+        user: null,
+        friends: [],
+        incomingRequests: [],
+        outgoingRequests: [],
+        incomingInvites: [],
+        outgoingInvites: [],
+      };
     }
     const friends: FriendEntry[] = [];
     const incomingRequests: FriendEntry[] = [];
@@ -111,12 +118,24 @@ export function createLocalSocialProvider(): SocialProvider {
       else incomingRequests.push(entry);
     }
     const incomingInvites = db.invites.filter((i) => i.recipientId === me.id && i.status === 'pending');
-    return { mode: 'local', user: toProfile(me), friends, incomingRequests, outgoingRequests, incomingInvites };
+    const outgoingInvites = db.invites.filter((i) => i.senderId === me.id && i.status === 'pending');
+    return {
+      mode: 'local',
+      user: toProfile(me),
+      friends,
+      incomingRequests,
+      outgoingRequests,
+      incomingInvites,
+      outgoingInvites,
+    };
   };
 
   return {
     mode: 'local',
     getSnapshot,
+    consumeAuthFeedback() {
+      return null;
+    },
     async signUpWithEmail(email, password, displayName) {
       const cleanEmail = email.trim().toLowerCase();
       if (!cleanEmail.includes('@')) throw new Error('Enter a valid email address.');
@@ -149,7 +168,10 @@ export function createLocalSocialProvider(): SocialProvider {
       notify();
     },
     async sendMagicLink() {
-      return { message: 'Connect free Supabase vars to enable real email magic links.' };
+      return { message: 'Email login links require Supabase configuration.' };
+    },
+    async resendConfirmation() {
+      return { message: 'Local preview accounts do not require email confirmation.' };
     },
     async signOut() {
       window.sessionStorage.removeItem(SESSION_KEY);
@@ -161,18 +183,25 @@ export function createLocalSocialProvider(): SocialProvider {
       const me = db.accounts.find((a) => a.id === uid);
       if (!me) throw new Error('Sign in first.');
       const cleanEmail = email.trim().toLowerCase();
-      if (!cleanEmail) throw new Error('Enter your friend’s email.');
+      if (!cleanEmail || !cleanEmail.includes('@')) throw new Error('Enter a valid email address.');
       if (cleanEmail === me.email) throw new Error('You cannot add yourself.');
       const target = db.accounts.find((a) => a.email === cleanEmail);
       if (!target) {
-        throw new Error('No local account with that email yet. Create it in another browser tab to test!');
+        throw new Error('No account found with that email yet. Ask them to sign up once!');
       }
-      const exists = db.friendships.some(
+      const existing = db.friendships.find(
         (f) =>
           (f.requesterId === me.id && f.addresseeId === target.id) ||
           (f.requesterId === target.id && f.addresseeId === me.id),
       );
-      if (exists) throw new Error('Friend request or friendship already exists.');
+      if (existing) {
+        if (existing.status === 'accepted') throw new Error(`You and ${target.displayName} are already friends!`);
+        if (existing.requesterId === me.id) throw new Error('Friend request already sent (pending).');
+        existing.status = 'accepted';
+        writeDb(db);
+        notify();
+        return { message: `Accepted ${target.displayName}'s request — you're now friends!` };
+      }
       db.friendships.push({
         id: makeId(),
         requesterId: me.id,
@@ -181,6 +210,7 @@ export function createLocalSocialProvider(): SocialProvider {
       });
       writeDb(db);
       notify();
+      return { message: `Friend request sent to ${target.displayName}!` };
     },
     async respondFriendRequest(friendshipId, accept) {
       const db = readDb();
@@ -202,9 +232,14 @@ export function createLocalSocialProvider(): SocialProvider {
       const uid = readUid();
       const me = db.accounts.find((a) => a.id === uid);
       if (!me) throw new Error('Sign in first.');
+      const code = roomCode.trim().toUpperCase();
+      if (db.invites.some((i) => i.senderId === me.id && i.recipientId === recipientId && i.roomCode === code && i.status === 'pending')) {
+        notify();
+        return;
+      }
       db.invites.unshift({
         id: makeId(),
-        roomCode: roomCode.trim().toUpperCase(),
+        roomCode: code,
         senderId: me.id,
         senderName: me.displayName,
         recipientId,
