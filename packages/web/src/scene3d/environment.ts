@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { buildAlphaGrassTuft, buildFractalBirch, buildFractalPine } from './fractalTrees';
+import { getProceduralMountainMaps } from './proceduralMaterials';
 
 function seeded(n: number): number {
   const x = Math.sin(n * 127.1 + 311.7) * 43758.5453123;
@@ -50,23 +52,31 @@ export function buildLivingEnvironment(scene: THREE.Scene): AnimatedEnvHandle {
 
   const foamRings: Array<{ mesh: THREE.Mesh; phase: number }> = [];
 
+  const mtnMaps = getProceduralMountainMaps();
   const peakMat = new THREE.MeshStandardMaterial({
     vertexColors: true,
-    roughness: 0.92,
-    metalness: 0.02,
+    normalMap: mtnMaps.normalMap,
+    normalScale: new THREE.Vector2(1.2, 1.2),
+    displacementMap: mtnMaps.displacementMap,
+    displacementScale: 0.28,
+    displacementBias: -0.14,
+    roughnessMap: mtnMaps.roughnessMap,
+    roughness: 0.9,
+    metalness: 0.04,
     flatShading: true,
   });
   const waterfallMat = new THREE.MeshBasicMaterial({
-    color: 0xdff6ff,
+    color: 0xcff0ff,
     transparent: true,
-    opacity: 0.72,
+    opacity: 0.68,
     side: THREE.DoubleSide,
   });
   const mistMat = new THREE.MeshBasicMaterial({
-    color: 0xeef9ff,
+    color: 0xdff2fa,
     transparent: true,
-    opacity: 0.42,
+    opacity: 0.36,
   });
+  const swayingTrees: Array<{ obj: THREE.Object3D; phase: number }> = [];
 
   /**
    * Sculpted Alpine fjord peak with:
@@ -222,26 +232,14 @@ export function buildLivingEnvironment(scene: THREE.Scene): AnimatedEnvHandle {
       cluster.add(boulder);
     }
 
-    // Lush 9-tree tiered Nordic conifer foothill groves!
-    for (let tp = 0; tp < 9; tp++) {
+    // Lush fractal Nordic conifer foothill groves (alpha-masked needle fronds!)
+    for (let tp = 0; tp < 6; tp++) {
       const ta = seeded(i * 37 + tp * 11) * Math.PI * 2;
-      const tr = r * (0.52 + seeded(i * 19 + tp * 7) * 0.46);
-      const th = 1.4 + seeded(i * 23 + tp * 3) * 1.0;
-      const p = new THREE.Mesh(
-        new THREE.ConeGeometry(0.46 + seeded(tp) * 0.2, th, 7),
-        tp % 3 === 0 ? pineDark : tp % 3 === 1 ? pineMid : pineLight,
-      );
-      p.position.set(Math.cos(ta) * tr, 0.92 + th * 0.42, Math.sin(ta) * tr);
-      cluster.add(p);
-      // Secondary upper crown tier on taller pines
-      if (tp % 2 === 0) {
-        const cap = new THREE.Mesh(
-          new THREE.ConeGeometry(0.32, th * 0.65, 6),
-          pineLight,
-        );
-        cap.position.set(Math.cos(ta) * tr, 0.92 + th * 0.85, Math.sin(ta) * tr);
-        cluster.add(cap);
-      }
+      const tr = r * (0.58 + seeded(i * 19 + tp * 7) * 0.42);
+      const tScale = 1.05 + seeded(i * 23 + tp * 3) * 0.65;
+      const pine = buildFractalPine(i * 31 + tp * 7, tScale, snow && tp % 2 === 0);
+      pine.position.set(Math.cos(ta) * tr, 0.85, Math.sin(ta) * tr);
+      cluster.add(pine);
     }
 
     // Shimmering alpine waterfall ribbon plunging down sheer cliffs on tall fjord peaks!
@@ -274,26 +272,6 @@ export function buildLivingEnvironment(scene: THREE.Scene): AnimatedEnvHandle {
 
   // 2. Just 3 Richly Detailed Hero Fjord Islands (Asymmetric — zero circular ring!)
   const islandWorld = new THREE.Group();
-  const buildHeroPine = (x: number, y: number, z: number, sc: number) => {
-    const g = new THREE.Group();
-    g.position.set(x, y, z);
-    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.08 * sc, 0.11 * sc, 0.45 * sc, 6), trunkMat);
-    trunk.position.y = 0.22 * sc;
-    g.add(trunk);
-    const c1 = new THREE.Mesh(new THREE.ConeGeometry(0.46 * sc, 0.62 * sc, 7), pineDark);
-    c1.position.y = 0.58 * sc;
-    c1.castShadow = true;
-    g.add(c1);
-    const c2 = new THREE.Mesh(new THREE.ConeGeometry(0.35 * sc, 0.5 * sc, 7), pineMid);
-    c2.position.y = 0.9 * sc;
-    c2.castShadow = true;
-    g.add(c2);
-    const c3 = new THREE.Mesh(new THREE.ConeGeometry(0.24 * sc, 0.4 * sc, 6), pineLight);
-    c3.position.y = 1.18 * sc;
-    c3.castShadow = true;
-    g.add(c3);
-    return g;
-  };
 
   const heroIslandSpecs: Array<{ x: number; z: number; scale: number; hasTower: boolean; hasDock: boolean }> = [
     { x: -24, z: -18, scale: 1.35, hasTower: true, hasDock: true },
@@ -330,18 +308,32 @@ export function buildLivingEnvironment(scene: THREE.Scene): AnimatedEnvHandle {
     grassHigh.receiveShadow = true;
     ig.add(grassHigh);
 
-    // Rich 7-tree layered conifer grove
-    const trees: Array<[number, number, number, number]> = [
-      [-1.1, 1.82, -0.8, 0.95],
-      [-0.4, 1.82, -1.25, 0.78],
-      [-1.3, 1.82, 0.15, 0.7],
-      [0.45, 1.82, -0.65, 0.85],
-      [1.25, 1.02, -0.9, 0.72],
-      [1.65, 1.02, -0.1, 0.6],
-      [-0.1, 1.02, 1.45, 0.68],
+    // Rich fractal conifer + birch grove with alpha-masked foliage & gentle wind sway!
+    const trees: Array<[number, number, number, number, boolean]> = [
+      [-1.1, 1.82, -0.8, 0.92, false],
+      [-0.4, 1.82, -1.25, 0.78, false],
+      [-1.3, 1.82, 0.15, 0.74, true],
+      [0.45, 1.82, -0.65, 0.85, false],
+      [1.25, 1.02, -0.9, 0.72, true],
+      [1.65, 1.02, -0.1, 0.65, false],
+      [-0.1, 1.02, 1.45, 0.68, false],
     ];
-    for (const [tx, ty, tz, sc] of trees) {
-      ig.add(buildHeroPine(tx, ty, tz, sc));
+    trees.forEach(([tx, ty, tz, sc, isBirch], ti) => {
+      const tree = isBirch
+        ? buildFractalBirch(idx * 41 + ti * 11, sc)
+        : buildFractalPine(idx * 53 + ti * 13, sc, false);
+      tree.position.set(tx, ty, tz);
+      ig.add(tree);
+      swayingTrees.push({ obj: tree, phase: idx * 2.1 + ti * 0.8 });
+    });
+
+    // Alpha-masked coastal meadow grass tufts accenting hero island plateaus
+    for (let gt = 0; gt < 6; gt++) {
+      const ga = seeded(idx * 71 + gt * 19) * Math.PI * 2;
+      const gr = 1.2 + seeded(idx * 29 + gt * 7) * 0.8;
+      const tuft = buildAlphaGrassTuft(1.1 + seeded(gt + idx) * 0.5);
+      tuft.position.set(Math.cos(ga) * gr, 1.04, Math.sin(ga) * gr);
+      ig.add(tuft);
     }
 
     // Coastal boulders
@@ -365,11 +357,20 @@ export function buildLivingEnvironment(scene: THREE.Scene): AnimatedEnvHandle {
       roof.castShadow = true;
       ig.add(roof);
       const brazier = new THREE.Mesh(
-        new THREE.SphereGeometry(0.16, 8, 8),
-        new THREE.MeshBasicMaterial({ color: 0xffd578 }),
+        new THREE.SphereGeometry(0.16, 10, 10),
+        new THREE.MeshStandardMaterial({
+          color: 0xffe49e,
+          emissive: 0xffaa33,
+          emissiveIntensity: 2.8,
+          roughness: 0.2,
+          toneMapped: false,
+        }),
       );
       brazier.position.set(-0.35, 3.16, 0.26);
       ig.add(brazier);
+      const beaconGlow = new THREE.PointLight(0xffb347, 2.2, 7.5, 1.6);
+      beaconGlow.position.set(-0.35, 3.25, 0.3);
+      ig.add(beaconGlow);
     }
 
     // Optional wooden jetty pier + moored timber posts
@@ -425,7 +426,7 @@ export function buildLivingEnvironment(scene: THREE.Scene): AnimatedEnvHandle {
     }
     const bx = (seeded(i * 13.7) - 0.5) * 92;
     const bz = (seeded(i * 19.3) - 0.5) * 86;
-    const by = 8.4 + seeded(i * 6.3) * 5.2;
+    const by = 13.5 + seeded(i * 6.3) * 5.8;
     cg.position.set(bx, by, bz);
     cg.scale.setScalar(0.85 + seeded(i * 4.7) * 0.65);
     root.add(cg);
@@ -460,7 +461,7 @@ export function buildLivingEnvironment(scene: THREE.Scene): AnimatedEnvHandle {
   );
   wingGeo.computeVertexNormals();
   const birds: Bird[] = [];
-  for (let i = 0; i < 8; i++) {
+  for (let i = 0; i < 3; i++) {
     const bg = new THREE.Group();
     const lw = new THREE.Mesh(wingGeo, birdMat);
     lw.scale.x = -1;
@@ -476,7 +477,7 @@ export function buildLivingEnvironment(scene: THREE.Scene): AnimatedEnvHandle {
       orbitRadiusX: rx,
       orbitRadiusZ: rx * 0.72,
       orbitSpeed: (0.13 + seeded(i * 3.7) * 0.11) * (i % 2 === 0 ? 1 : -1),
-      height: 3.6 + seeded(i * 9.1) * 3.0,
+      height: 7.8 + seeded(i * 9.1) * 3.4,
       phase: seeded(i * 12.1) * Math.PI * 2,
       flapSpeed: 5.5 + seeded(i * 4.3) * 2.4,
     });
@@ -626,6 +627,11 @@ export function buildLivingEnvironment(scene: THREE.Scene): AnimatedEnvHandle {
       const s = 1 + Math.sin(t * 2.1 + f.phase) * 0.06;
       f.mesh.scale.set(s, s, 1);
       (f.mesh.material as THREE.MeshBasicMaterial).opacity = 0.16 + Math.sin(t * 2.1 + f.phase) * 0.06;
+    }
+
+    for (const tr of swayingTrees) {
+      tr.obj.rotation.z = Math.sin(t * 1.15 + tr.phase) * 0.032;
+      tr.obj.rotation.x = Math.cos(t * 0.85 + tr.phase) * 0.018;
     }
 
     for (const c of clouds) {

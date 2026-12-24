@@ -82,12 +82,11 @@ export function YearSummaryModal({
     <div className="corner-summary-card ys-card">
       <div className="ys-head">
         <div className="ys-head-left">
-          <div className="ys-eyebrow">End of Year {summary.year}</div>
           <h3 className={`ys-phase phase-${cur.kind}`}>
             {cur.kind === 'harvest'
               ? 'Harvest'
               : cur.kind === 'winter'
-                ? 'Winter Upkeep'
+                ? `End of Year ${summary.year}`
                 : 'Wild Beasts'}
           </h3>
         </div>

@@ -166,9 +166,16 @@ export function App() {
   const [activeCreatureMove, setActiveCreatureMove] = useState<CreatureMoveEvent | null>(null);
   const [summaryStepIdx, setSummaryStepIdx] = useState(0);
   const lastSummaryYearRef = useRef<number>(0);
+  const logListRef = useRef<HTMLDivElement | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
   const autoPassTriggeredRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (showLog && logListRef.current) {
+      logListRef.current.scrollTop = logListRef.current.scrollHeight;
+    }
+  }, [showLog, onlineView?.log.length]);
 
   const copyRoomCode = (code: string) => {
     const done = () => {
@@ -1170,8 +1177,8 @@ export function App() {
                   ×
                 </button>
               </h3>
-              <div className="log-list">
-                {[...view.log].reverse().map((l) => (
+              <div className="log-list" ref={logListRef}>
+                {view.log.map((l) => (
                   <div key={l.id} className="log-item">
                     {l.text}
                   </div>

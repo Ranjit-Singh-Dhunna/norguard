@@ -2,8 +2,8 @@ import * as THREE from 'three';
 
 /**
  * Custom GLSL Sky Dome Shader:
- * Luminous Dorfromantik/Bad North vertical horizon gradient, glowing sun disc & halo,
- * and subtle Norse aurora borealis shimmer during Winter / Creature phases!
+ * Luminous Dorfromantik/Bad North vertical horizon gradient, glowing HDR sun disc & halo
+ * (catching selective bloom softly), and shimmering Norse aurora borealis in Winter/Dusk!
  */
 export function createSkyDome(): {
   mesh: THREE.Mesh;
@@ -66,14 +66,14 @@ export function createSkyDome(): {
         float horizonGlow = exp(-abs(h) * 8.0) * 0.22;
         col = mix(col, uHorizonColor * 1.08, horizonGlow);
 
-        // Glowing stylized sun disc & wide atmospheric scattering halo
+        // Glowing stylized HDR sun disc & wide atmospheric scattering halo (blooms delicately!)
         float sunDot = max(dot(dir, normalize(uSunDir)), 0.0);
         float sunHaloWide = pow(sunDot, 5.0) * 0.28;
-        float sunHaloTight = pow(sunDot, 42.0) * 0.55;
+        float sunHaloTight = pow(sunDot, 42.0) * 0.62;
         float sunDisc = smoothstep(0.9965, 0.9985, sunDot);
         col += uSunGlowColor * sunHaloWide;
         col += uSunGlowColor * sunHaloTight;
-        col = mix(col, uSunColor * 1.6, sunDisc);
+        col = mix(col, uSunColor * 1.95, sunDisc);
 
         // Subtle shimmering Northern Lights (visible in Winter & Creature dusk!)
         if (uAuroraOpacity > 0.01 && h > 0.06) {
@@ -82,8 +82,8 @@ export function createSkyDome(): {
           float curtain = smoothstep(0.15, 0.95, wave1 * 0.55 + wave2 * 0.45);
           float heightMask = smoothstep(0.06, 0.24, h) * smoothstep(0.75, 0.3, h);
           float ribbons = 0.5 + 0.5 * sin(dir.x * 16.0 + dir.z * 11.0 + uTime * 0.6);
-          vec3 auroraCol = mix(vec3(0.18, 0.95, 0.68), vec3(0.32, 0.68, 1.0), ribbons);
-          col += auroraCol * curtain * heightMask * uAuroraOpacity * 0.58;
+          vec3 auroraCol = mix(vec3(0.18, 0.98, 0.72), vec3(0.32, 0.72, 1.0), ribbons);
+          col += auroraCol * curtain * heightMask * uAuroraOpacity * 0.72;
         }
 
         gl_FragColor = vec4(col, 1.0);
@@ -97,11 +97,128 @@ export function createSkyDome(): {
 }
 
 /**
- * Custom GLSL Stylized Nordic Fjord Water Shader:
- * - Multi-octave gentle Gerstner-style rolling waves (pure GPU — zero CPU overhead!)
- * - Real-time island proximity mask texture -> bright aquamarine shallows & animated white shoreline foam around EVERY tile!
+ * Custom GLSL Volumetric Lighting (Crepuscular God-Ray Shafts):
+ * Soft additive light beams angled dynamically along the sun vector across the Nordic fjord.
+ * Uses smooth grazing-angle fade + animated mist wisps so no hard billboard edges ever show!
+ */
+export function createVolumetricLightShafts(): {
+  group: THREE.Group;
+  update: (t: number, sunPos: THREE.Vector3, boardCenter: THREE.Vector3, colorHex: number, strength: number) => void;
+  dispose: () => void;
+} {
+  const group = new THREE.Group();
+  group.name = 'norguard-volumetric-rays';
+
+  const uniforms: Record<string, THREE.IUniform> = {
+    uTime: { value: 0 },
+    uColor: { value: new THREE.Color(0xffe6b0) },
+    uStrength: { value: 0.16 },
+  };
+
+  const rayMat = new THREE.ShaderMaterial({
+    uniforms,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      varying vec3 vNormalW;
+      varying vec3 vViewDir;
+      void main() {
+        vUv = uv;
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vNormalW = normalize(mat3(modelMatrix) * normal);
+        vViewDir = normalize(cameraPosition - wp.xyz);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      uniform vec3 uColor;
+      uniform float uStrength;
+      varying vec2 vUv;
+      varying vec3 vNormalW;
+      varying vec3 vViewDir;
+
+      void main() {
+        // Soft tapered bell profile horizontally & smooth top/bottom atmospheric fade
+        float across = sin(vUv.x * 3.14159265);
+        float beamProfile = pow(max(across, 0.0), 2.2);
+        float vertFade = smoothstep(0.0, 0.28, vUv.y) * smoothstep(1.0, 0.24, vUv.y);
+        // Subtle drifting atmospheric dust / fjord mist streaks inside the light shaft
+        float streaks = 0.72 + 0.28 * sin(vUv.x * 16.0 + uTime * 0.18 + sin(vUv.y * 5.0 - uTime * 0.11));
+        // Fade cleanly when viewed edge-on so flat planes never pop sharply while orbiting!
+        float facing = pow(abs(dot(normalize(vNormalW), normalize(vViewDir))), 0.85);
+        float alpha = beamProfile * vertFade * streaks * facing * uStrength;
+        gl_FragColor = vec4(uColor * alpha, alpha);
+      }
+    `,
+  });
+
+  const geo = new THREE.PlaneGeometry(1, 1, 1, 1);
+  const specs: Array<{ ox: number; oz: number; w: number; h: number; phase: number }> = [
+    { ox: -12, oz: -10, w: 9.5, h: 36, phase: 0.0 },
+    { ox: -3, oz: -4, w: 12.0, h: 40, phase: 1.4 },
+    { ox: 8, oz: -8, w: 10.5, h: 38, phase: 2.6 },
+    { ox: 15, oz: 5, w: 8.5, h: 34, phase: 3.9 },
+    { ox: -10, oz: 9, w: 9.0, h: 32, phase: 5.1 },
+  ];
+
+  const shafts: Array<{ mesh: THREE.Mesh; ox: number; oz: number; w: number; h: number; phase: number }> = [];
+  for (const s of specs) {
+    const mesh = new THREE.Mesh(geo, rayMat);
+    mesh.scale.set(s.w, s.h, 1);
+    mesh.renderOrder = 3;
+    group.add(mesh);
+    shafts.push({ mesh, ...s });
+  }
+
+  const tmpDir = new THREE.Vector3();
+  const upVec = new THREE.Vector3(0, 1, 0);
+  const tmpQuat = new THREE.Quaternion();
+  const tmpColor = new THREE.Color();
+
+  const update = (t: number, sunPos: THREE.Vector3, boardCenter: THREE.Vector3, colorHex: number, strength: number) => {
+    uniforms['uTime']!.value = t;
+    tmpColor.setHex(colorHex);
+    (uniforms['uColor']!.value as THREE.Color).lerp(tmpColor, 0.06);
+    uniforms['uStrength']!.value += (strength - (uniforms['uStrength']!.value as number)) * 0.06;
+
+    // Align every crepuscular shaft strictly parallel to the sun vector!
+    tmpDir.copy(sunPos).normalize();
+    tmpQuat.setFromUnitVectors(upVec, tmpDir);
+
+    for (const sh of shafts) {
+      const sway = Math.sin(t * 0.16 + sh.phase) * 0.7;
+      sh.mesh.position.set(
+        boardCenter.x + sh.ox + sway + tmpDir.x * 7.5,
+        sh.h * 0.28 + 1.5,
+        boardCenter.z + sh.oz + tmpDir.z * 7.5,
+      );
+      sh.mesh.quaternion.copy(tmpQuat);
+      // Slight radial spin so intersecting volumetric shafts read nicely from any orbit angle
+      sh.mesh.rotateY(sh.phase * 0.6);
+    }
+  };
+
+  const dispose = () => {
+    geo.dispose();
+    rayMat.dispose();
+    group.parent?.remove(group);
+  };
+
+  return { group, update, dispose };
+}
+
+/**
+ * Custom GLSL Stylized Nordic Fjord Water Shader with REAL-TIME PLANAR REFLECTION:
+ * - Multi-octave gentle Gerstner-style rolling waves (pure GPU)
+ * - Real-time island proximity mask -> calm turquoise shallows & sea-mist shoreline foam
+ * - Slight yet unmistakably noticeable wave-perturbed Planar Reflection of mountains,
+ *   hero islands, Viking longships, glowing beacons & floating game tiles!
  * - Stylized caustic shimmer, crisp sunlit specular sparkles & Fresnel sky reflection
- * - Smooth atmospheric distance fog matching the sky dome horizon
+ * - Clamped well below bloom HDR threshold (`min(waterCol, vec3(0.86))`) so water never glares!
  */
 export function createNordicWater(): {
   mesh: THREE.Mesh;
@@ -110,8 +227,16 @@ export function createNordicWater(): {
     placedCoords: Array<{ x: number; y: number; w: number; h: number }>,
     cellSize: number,
   ) => void;
+  renderPlanarReflection: (
+    renderer: THREE.WebGLRenderer,
+    scene: THREE.Scene,
+    camera: THREE.PerspectiveCamera,
+    waterY: number,
+    hideDuringPass?: THREE.Object3D[],
+  ) => void;
+  setReflectionSize: (width: number, height: number) => void;
+  dispose: () => void;
 } {
-  // World-space SDF/proximity canvas centered around the playable archipelago
   const MASK_RES = 256;
   const MASK_MIN = -20;
   const MASK_MAX = 40;
@@ -123,10 +248,29 @@ export function createNordicWater(): {
   maskCtx.fillRect(0, 0, MASK_RES, MASK_RES);
 
   const maskTex = new THREE.CanvasTexture(maskCanvas);
-  maskTex.flipY = false; // CRITICAL: match canvas top-down Y directly to world Z so foam never mirrors into open sea!
+  maskTex.flipY = false; // CRITICAL: match canvas top-down Y directly to world Z!
   maskTex.minFilter = THREE.LinearFilter;
   maskTex.magFilter = THREE.LinearFilter;
   maskTex.wrapS = maskTex.wrapT = THREE.ClampToEdgeWrapping;
+
+  // Half-resolution real-time planar reflection target (fast, soft, painterly!)
+  const reflectRT = new THREE.WebGLRenderTarget(512, 512, {
+    minFilter: THREE.LinearFilter,
+    magFilter: THREE.LinearFilter,
+    type: THREE.HalfFloatType,
+  });
+  const virtualCamera = new THREE.PerspectiveCamera();
+  const textureMatrix = new THREE.Matrix4();
+  const reflectNormal = new THREE.Vector3(0, 1, 0);
+  const reflectOrigin = new THREE.Vector3(0, 0, 0);
+  const cameraWorldPos = new THREE.Vector3();
+  const rotationMatrix = new THREE.Matrix4();
+  const lookAtPos = new THREE.Vector3();
+  const viewVec = new THREE.Vector3();
+  const targetVec = new THREE.Vector3();
+  const reflectorPlane = new THREE.Plane();
+  const clipPlane = new THREE.Vector4();
+  const qVec = new THREE.Vector4();
 
   const updateIslandMask = (
     placedCoords: Array<{ x: number; y: number; w: number; h: number }>,
@@ -142,10 +286,9 @@ export function createNordicWater(): {
     });
     const scale = MASK_RES / (MASK_MAX - MASK_MIN);
 
-    // Cross-browser soft SDF-like coastal halo (NO reliance on ctx.filter — works identically on Safari, Chrome, Firefox, Windows, Mac, Linux!)
     const steps = 14;
     for (let s = steps; s >= 0; s--) {
-      const t = s / steps; // 1 = widest shallow glow, 0 = tight island shoreline
+      const t = s / steps;
       const expand = t * 1.15;
       const alpha = s === 0 ? 1.0 : Math.pow(1 - t, 1.75) * 0.28 + 0.03;
       maskCtx.fillStyle = `rgba(255,255,255,${alpha.toFixed(3)})`;
@@ -176,15 +319,20 @@ export function createNordicWater(): {
     uIslandMask: { value: maskTex },
     uMaskMin: { value: MASK_MIN },
     uMaskMax: { value: MASK_MAX },
+    uReflectionMap: { value: reflectRT.texture },
+    uTextureMatrix: { value: textureMatrix },
+    uReflectStrength: { value: 0.13 },
   };
 
   const mat = new THREE.ShaderMaterial({
     uniforms,
     vertexShader: /* glsl */ `
       uniform float uTime;
+      uniform mat4 uTextureMatrix;
       varying vec3 vWorldPos;
       varying float vWaveHeight;
       varying vec3 vApproxNormal;
+      varying vec4 vReflectUv;
 
       float waveFunc(vec2 p, float t) {
         float w = 0.0;
@@ -202,6 +350,7 @@ export function createNordicWater(): {
         float hx = waveFunc(wp.xz + vec2(eps, 0.0), uTime);
         float hz = waveFunc(wp.xz + vec2(0.0, eps), uTime);
         vApproxNormal = normalize(vec3(h - hx, eps * 0.85, h - hz));
+        vReflectUv = uTextureMatrix * vec4(wp.x, wp.y, wp.z, 1.0);
         wp.y += h;
         vWorldPos = wp.xyz;
         vWaveHeight = h;
@@ -222,10 +371,13 @@ export function createNordicWater(): {
       uniform sampler2D uIslandMask;
       uniform float uMaskMin;
       uniform float uMaskMax;
+      uniform sampler2D uReflectionMap;
+      uniform float uReflectStrength;
 
       varying vec3 vWorldPos;
       varying float vWaveHeight;
       varying vec3 vApproxNormal;
+      varying vec4 vReflectUv;
 
       float hash(vec2 p) {
         return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
@@ -248,7 +400,7 @@ export function createNordicWater(): {
         float inBounds = step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0);
         float prox = texture2D(uIslandMask, clamp(uv, 0.0, 1.0)).r * inBounds;
 
-        // Animated organic surface ripple normal perturbation (crisp stylized Bad North water!)
+        // Animated organic surface ripple normal perturbation
         float n1 = noise(p * 1.15 + vec2(uTime * 0.22, -uTime * 0.16));
         float n2 = noise(p * 2.1 - vec2(uTime * 0.18, uTime * 0.24));
         float ripples = n1 * 0.6 + n2 * 0.4;
@@ -256,7 +408,7 @@ export function createNordicWater(): {
         vec3 V = normalize(cameraPosition - vWorldPos);
         vec3 L = normalize(uSunDir);
 
-        // Rich deep fjord blue -> soft calm turquoise shallows around islands (never blinding!)
+        // Rich deep fjord blue -> soft calm turquoise shallows around islands
         float shallowMask = smoothstep(0.08, 0.72, prox);
         vec3 waterCol = mix(uDeepColor, uShallowColor, shallowMask * 0.72);
 
@@ -268,14 +420,24 @@ export function createNordicWater(): {
         float crest = smoothstep(0.02, 0.095, vWaveHeight + (ripples - 0.5) * 0.04);
         waterCol = mix(waterCol, waterCol * 1.12 + vec3(0.02, 0.04, 0.06), crest * 0.42);
 
-        // Restored rich open-ocean wavelets (classic Bad North / Wind Waker charm!)
+        // Classic open-ocean wavelets
         float glintNoise = noise(p * 0.9 + vec2(uTime * 0.3, uTime * 0.12));
         float wavelet = smoothstep(0.76, 0.84, glintNoise * (0.65 + crest * 0.7));
         waterCol = mix(waterCol, uFoamColor, wavelet * 0.14 * (1.0 - prox * 0.5));
 
-        // Fresnel sky reflection on glancing angles
-        float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.4);
-        waterCol = mix(waterCol, uSkyHorizonColor * 0.88, fresnel * 0.38);
+        // Slight yet noticeable wave-perturbed real-time PLANAR REFLECTION!
+        float fresnel = pow(1.0 - max(dot(N, V), 0.0), 2.8);
+        vec2 rUv = vReflectUv.xy / max(vReflectUv.w, 0.0001);
+        vec2 distort = (N.xz + vec2(n1 - 0.5, n2 - 0.5) * 0.22) * 0.032;
+        vec2 sampleUv = clamp(rUv + distort, 0.002, 0.998);
+        vec3 reflCol = texture2D(uReflectionMap, sampleUv).rgb;
+        // Soften reflection slightly so it harmonizes smoothly with the painterly fjord water
+        reflCol = min(reflCol, vec3(0.92));
+        float reflectMix = clamp((0.04 + fresnel * 0.14) * (uReflectStrength / 0.13), 0.0, 0.16);
+        waterCol = mix(waterCol, reflCol, reflectMix * (1.0 - prox * 0.25));
+
+        // Soft sky horizon Fresnel lift on grazing angles
+        waterCol = mix(waterCol, uSkyHorizonColor * 0.88, fresnel * 0.18);
 
         // Soft sunlit sparkles on waves
         vec3 H = normalize(L + V);
@@ -309,5 +471,103 @@ export function createNordicWater(): {
   const mesh = new THREE.Mesh(geo, mat);
   mesh.position.set(10, 0, 10);
   mesh.receiveShadow = false;
-  return { mesh, uniforms, updateIslandMask };
+
+  const setReflectionSize = (width: number, height: number) => {
+    const rw = Math.max(256, Math.min(1024, Math.floor(width * 0.5)));
+    const rh = Math.max(256, Math.min(1024, Math.floor(height * 0.5)));
+    if (reflectRT.width !== rw || reflectRT.height !== rh) {
+      reflectRT.setSize(rw, rh);
+    }
+  };
+
+  /** Renders mirrored world into `reflectRT` using an oblique near clip plane at `y = waterY` */
+  const renderPlanarReflection = (
+    renderer: THREE.WebGLRenderer,
+    scene: THREE.Scene,
+    camera: THREE.PerspectiveCamera,
+    waterY: number,
+    hideDuringPass: THREE.Object3D[] = [],
+  ) => {
+    cameraWorldPos.setFromMatrixPosition(camera.matrixWorld);
+    if (cameraWorldPos.y <= waterY + 0.05) return;
+
+    reflectOrigin.set(cameraWorldPos.x, waterY, cameraWorldPos.z);
+    viewVec.subVectors(reflectOrigin, cameraWorldPos);
+    viewVec.reflect(reflectNormal).negate().add(reflectOrigin);
+
+    rotationMatrix.extractRotation(camera.matrixWorld);
+    lookAtPos.set(0, 0, -1).applyMatrix4(rotationMatrix).add(cameraWorldPos);
+    targetVec.subVectors(reflectOrigin, lookAtPos);
+    targetVec.reflect(reflectNormal).negate().add(reflectOrigin);
+
+    virtualCamera.position.copy(viewVec);
+    virtualCamera.up.set(0, 1, 0).applyMatrix4(rotationMatrix).reflect(reflectNormal);
+    virtualCamera.lookAt(targetVec);
+    virtualCamera.near = camera.near;
+    virtualCamera.far = camera.far;
+    virtualCamera.fov = camera.fov;
+    virtualCamera.aspect = camera.aspect;
+    virtualCamera.updateMatrixWorld();
+    virtualCamera.projectionMatrix.copy(camera.projectionMatrix);
+
+    // Build clip-space texture projection matrix directly from world space
+    textureMatrix.set(
+      0.5, 0.0, 0.0, 0.5,
+      0.0, 0.5, 0.0, 0.5,
+      0.0, 0.0, 0.5, 0.5,
+      0.0, 0.0, 0.0, 1.0,
+    );
+    textureMatrix.multiply(virtualCamera.projectionMatrix);
+    textureMatrix.multiply(virtualCamera.matrixWorldInverse);
+
+    // Oblique near-plane clipping (Lengyel) so geometry submerged below waterY never bleeds into reflection!
+    reflectorPlane.setFromNormalAndCoplanarPoint(reflectNormal, reflectOrigin);
+    reflectorPlane.applyMatrix4(virtualCamera.matrixWorldInverse);
+    clipPlane.set(
+      reflectorPlane.normal.x,
+      reflectorPlane.normal.y,
+      reflectorPlane.normal.z,
+      reflectorPlane.constant,
+    );
+    const proj = virtualCamera.projectionMatrix;
+    qVec.x = (Math.sign(clipPlane.x) + proj.elements[8]!) / proj.elements[0]!;
+    qVec.y = (Math.sign(clipPlane.y) + proj.elements[9]!) / proj.elements[5]!;
+    qVec.z = -1.0;
+    qVec.w = (1.0 + proj.elements[10]!) / proj.elements[14]!;
+    clipPlane.multiplyScalar(2.0 / clipPlane.dot(qVec));
+    proj.elements[2] = clipPlane.x;
+    proj.elements[6] = clipPlane.y;
+    proj.elements[10] = clipPlane.z + 1.0;
+    proj.elements[14] = clipPlane.w;
+
+    const prevVis = mesh.visible;
+    const savedVis = hideDuringPass.map((o) => o.visible);
+    mesh.visible = false;
+    hideDuringPass.forEach((o) => (o.visible = false));
+
+    const prevTarget = renderer.getRenderTarget();
+    const prevXr = renderer.xr.enabled;
+    const prevShadowAuto = renderer.shadowMap.autoUpdate;
+    renderer.xr.enabled = false;
+    renderer.shadowMap.autoUpdate = false;
+    renderer.setRenderTarget(reflectRT);
+    renderer.state.buffers.depth.setMask(true);
+    renderer.clear();
+    renderer.render(scene, virtualCamera);
+    renderer.setRenderTarget(prevTarget);
+    renderer.xr.enabled = prevXr;
+    renderer.shadowMap.autoUpdate = prevShadowAuto;
+
+    mesh.visible = prevVis;
+    hideDuringPass.forEach((o, i) => (o.visible = savedVis[i]!));
+  };
+
+  const dispose = () => {
+    reflectRT.dispose();
+    maskTex.dispose();
+    geo.dispose();
+    mat.dispose();
+  };
+
+  return { mesh, uniforms, updateIslandMask, renderPlanarReflection, setReflectionSize, dispose };
 }

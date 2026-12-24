@@ -1,13 +1,17 @@
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { buildLivingEnvironment } from './scene3d/environment';
 import { SCENE_MOODS } from './scene3d/moods';
-import { createNordicWater, createSkyDome } from './scene3d/shaders';
+import { createNordicWater, createSkyDome, createVolumetricLightShafts } from './scene3d/shaders';
 
 /**
  * Live cinematic Nordic fjord backdrop for the landing page:
- * Sunlit sea, sailing Viking longships, drifting clouds, soaring seabirds,
- * 3 hero islands & sculpted Alpine mountains — NO OrbitControls, NO Angle/Move toolbar!
+ * Sunlit sea with real-time planar reflections, volumetric sunbeams, selective emissive bloom,
+ * fractal conifer islands, sailing Viking longships, drifting clouds & Alpine peaks!
  */
 export function LandingBackdrop3D() {
   const hostRef = useRef<HTMLDivElement | null>(null);
@@ -19,25 +23,30 @@ export function LandingBackdrop3D() {
     const mood = SCENE_MOODS['day']!;
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(mood.fogColor);
-    const fog = new THREE.Fog(mood.fogColor, 46, 152);
+    const fog = new THREE.Fog(mood.fogColor, mood.fogNear, mood.fogFar);
     scene.fog = fog;
 
-    const camera = new THREE.PerspectiveCamera(
-      40,
-      Math.max(host.clientWidth, 1) / Math.max(host.clientHeight, 1),
-      0.1,
-      320,
-    );
+    const initW = Math.max(host.clientWidth || window.innerWidth, 1);
+    const initH = Math.max(host.clientHeight || window.innerHeight, 1);
+
+    const camera = new THREE.PerspectiveCamera(40, initW / initH, 0.1, 320);
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    renderer.setSize(host.clientWidth || window.innerWidth, host.clientHeight || window.innerHeight);
+    renderer.setSize(initW, initH);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 0.96;
+    renderer.toneMappingExposure = mood.exposure;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     host.innerHTML = '';
     host.appendChild(renderer.domElement);
 
+    const composer = new EffectComposer(renderer);
+    composer.addPass(new RenderPass(scene, camera));
+    const bloomPass = new UnrealBloomPass(new THREE.Vector2(initW, initH), 0.2, 0.5, 1.18);
+    composer.addPass(bloomPass);
+    composer.addPass(new OutputPass());
+
+    const sunPos = new THREE.Vector3(...mood.sunPos);
     const sky = createSkyDome();
     sky.uniforms['uTopColor']!.value = new THREE.Color(mood.skyTop);
     sky.uniforms['uMidColor']!.value = new THREE.Color(mood.skyMid);
@@ -45,19 +54,20 @@ export function LandingBackdrop3D() {
     sky.uniforms['uBottomColor']!.value = new THREE.Color(mood.skyBottom);
     sky.uniforms['uSunColor']!.value = new THREE.Color(mood.sunColor);
     sky.uniforms['uSunGlowColor']!.value = new THREE.Color(mood.sunGlowColor);
-    sky.uniforms['uSunDir']!.value = new THREE.Vector3(...mood.sunPos).normalize();
+    sky.uniforms['uSunDir']!.value = sunPos.clone().normalize();
     scene.add(sky.mesh);
 
     const hemi = new THREE.HemisphereLight(mood.hemiSky, mood.hemiGround, mood.hemiIntensity);
     scene.add(hemi);
     const sun = new THREE.DirectionalLight(mood.sunColor, mood.sunIntensity);
-    sun.position.set(...mood.sunPos);
+    sun.position.copy(sunPos);
     scene.add(sun);
     const fill = new THREE.DirectionalLight(mood.fillColor, mood.fillIntensity);
     fill.position.set(-14, 9, -10);
     scene.add(fill);
 
     const water = createNordicWater();
+    water.setReflectionSize(initW, initH);
     water.uniforms['uDeepColor']!.value = new THREE.Color(mood.waterDeep);
     water.uniforms['uShallowColor']!.value = new THREE.Color(mood.waterShallow);
     water.uniforms['uFoamColor']!.value = new THREE.Color(mood.waterFoam);
@@ -66,10 +76,12 @@ export function LandingBackdrop3D() {
     water.uniforms['uFogColor']!.value = new THREE.Color(mood.fogColor);
     water.uniforms['uFogNear']!.value = fog.near;
     water.uniforms['uFogFar']!.value = fog.far;
-    water.uniforms['uSunDir']!.value = new THREE.Vector3(...mood.sunPos).normalize();
-    // Clear empty fjord center (no tile mask glow on landing page!)
+    water.uniforms['uSunDir']!.value = sunPos.clone().normalize();
     water.updateIslandMask([], 2.5);
     scene.add(water.mesh);
+
+    const volumetric = createVolumetricLightShafts();
+    scene.add(volumetric.group);
 
     const env = buildLivingEnvironment(scene);
     const center = new THREE.Vector3(0, 0, 0);
@@ -82,6 +94,9 @@ export function LandingBackdrop3D() {
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
+      composer.setSize(w, h);
+      bloomPass.resolution.set(w, h);
+      water.setReflectionSize(w, h);
     };
     const ro = new ResizeObserver(onResize);
     ro.observe(host);
@@ -97,23 +112,30 @@ export function LandingBackdrop3D() {
       water.uniforms['uTime']!.value = t;
       sky.uniforms['uTime']!.value = t;
       env.update(t, dt, center, bounds);
+      volumetric.update(t, sunPos, center, mood.sunGlowColor, 0.14);
 
-      // High scenic top-down view slightly at an angle framing sea, sailing longships, clouds & islands!
       camera.position.set(
         Math.sin(t * 0.08) * 5.0,
         29.0 + Math.sin(t * 0.14) * 0.8,
         22.5 + Math.cos(t * 0.1) * 2.0,
       );
       camera.lookAt(Math.sin(t * 0.05) * 1.8, 0, 1.5);
+      camera.updateMatrixWorld();
 
-      renderer.render(scene, camera);
+      // Real-time planar reflection pass (mountains, islands, ships & beacon glow reflected in the sea!)
+      water.renderPlanarReflection(renderer, scene, camera, 0, [volumetric.group]);
+
+      composer.render();
     };
     animate();
 
     return () => {
       cancelAnimationFrame(rafId);
       ro.disconnect();
+      volumetric.dispose();
+      water.dispose();
       env.dispose();
+      composer.dispose();
       renderer.dispose();
     };
   }, []);

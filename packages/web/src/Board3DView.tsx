@@ -4,6 +4,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
@@ -25,6 +26,7 @@ import {
   makeCrispPillSprite,
 } from './scene3d/badges';
 import { buildLivingEnvironment, type AnimatedEnvHandle, type SafeArchipelagoBounds } from './scene3d/environment';
+import { buildFractalPine } from './scene3d/fractalTrees';
 import { buildCoastalEdgeTrim, buildSculptedCliffGeometry } from './scene3d/islandGeometry';
 import {
   attachBuildingBanner,
@@ -34,7 +36,8 @@ import {
 } from './scene3d/modelEnhancer';
 import { SCENE_MOODS, getMoodForPhase, type SceneMood } from './scene3d/moods';
 import { SceneParticles } from './scene3d/particles';
-import { createNordicWater, createSkyDome } from './scene3d/shaders';
+import { getProceduralCliffMaps, getProceduralTerrainNormalMap } from './scene3d/proceduralMaterials';
+import { createNordicWater, createSkyDome, createVolumetricLightShafts } from './scene3d/shaders';
 
 export interface Board3DViewProps {
   state: ProjectedGameState;
@@ -62,43 +65,6 @@ const WATER_Y = 0.0;
 function seeded(n: number): number {
   const x = Math.sin(n * 127.1 + 311.7) * 43758.5453123;
   return x - Math.floor(x);
-}
-
-let cachedCliffTex: THREE.CanvasTexture | null = null;
-/** Procedural rocky earth cliff strata texture for tile sides (cached once across rebuilds!) */
-function getSharedCliffTexture(): THREE.CanvasTexture {
-  if (cachedCliffTex) return cachedCliffTex;
-  const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 128;
-  const ctx = c.getContext('2d')!;
-  // Upper lush moss overhang band
-  ctx.fillStyle = '#4a6b2f';
-  ctx.fillRect(0, 0, 256, 20);
-  // Layered basalt, slate & warm earth strata
-  const bands: Array<[number, number, string]> = [
-    [20, 22, '#6d543c'],
-    [42, 26, '#5c5246'],
-    [68, 30, '#4f5a60'],
-    [98, 30, '#364148'],
-  ];
-  for (const [y, h, col] of bands) {
-    ctx.fillStyle = col;
-    ctx.fillRect(0, y, 256, h);
-  }
-  for (let i = 0; i < 480; i++) {
-    const rx = seeded(i * 3.1) * 256;
-    const ry = 18 + seeded(i * 7.3) * 110;
-    const rw = 3 + seeded(i * 2.7) * 11;
-    const rh = 2 + seeded(i * 5.9) * 6;
-    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,245,220,0.09)' : 'rgba(12,16,20,0.22)';
-    ctx.fillRect(rx, ry, rw, rh);
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  cachedCliffTex = tex;
-  return tex;
 }
 
 /**
@@ -391,43 +357,18 @@ function build3DDecoration(dec: { kind: string; x: number; y: number; scale?: nu
   };
 
   if (dec.kind === 'trees' || dec.kind === 'fruit_tree') {
-    const trunk = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.032, 0.048, 0.16, 7),
-      new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.9 }),
-    );
-    trunk.position.y = 0.08;
-    cast(trunk);
-    const f1 = new THREE.Mesh(
-      new THREE.ConeGeometry(0.16, 0.22, 8),
-      new THREE.MeshStandardMaterial({ color: 0x2f6322, roughness: 0.86 }),
-    );
-    f1.position.y = 0.21;
-    cast(f1);
-    const f2 = new THREE.Mesh(
-      new THREE.ConeGeometry(0.125, 0.2, 8),
-      new THREE.MeshStandardMaterial({ color: 0x427c2e, roughness: 0.86 }),
-    );
-    f2.position.y = 0.34;
-    cast(f2);
+    const pine = buildFractalPine(Math.round(dec.x * 7 + dec.y * 13), 0.28, false);
+    g.add(pine);
     if (dec.kind === 'fruit_tree') {
       for (const [ax, ay, az] of [[-0.08, 0.22, 0.105], [0.075, 0.29, 0.075], [0.015, 0.37, 0.045]]) {
-        const apple = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 7), new THREE.MeshStandardMaterial({ color: 0xc52f25, roughness: 0.48 }));
+        const apple = new THREE.Mesh(
+          new THREE.SphereGeometry(0.032, 8, 7),
+          new THREE.MeshStandardMaterial({ color: 0xc52f25, roughness: 0.45 }),
+        );
         apple.position.set(ax!, ay!, az!);
         cast(apple);
       }
     }
-    const lt = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.025, 0.035, 0.13, 6),
-      new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.9 }),
-    );
-    lt.position.set(0.16, 0.065, 0.06);
-    cast(lt);
-    const puff = new THREE.Mesh(
-      new THREE.DodecahedronGeometry(0.12, 1),
-      new THREE.MeshStandardMaterial({ color: 0x5d9635, roughness: 0.84 }),
-    );
-    puff.position.set(0.16, 0.2, 0.06);
-    cast(puff);
     return g;
   }
 
@@ -464,7 +405,12 @@ function build3DDecoration(dec: { kind: string; x: number; y: number; scale?: nu
     g.add(dark);
     const ember = new THREE.Mesh(
       new THREE.SphereGeometry(0.045, 8, 8),
-      new THREE.MeshStandardMaterial({ color: 0xf97316, emissive: 0xea580c, emissiveIntensity: 1.6 }),
+      new THREE.MeshStandardMaterial({
+        color: 0xffb36b,
+        emissive: 0xff6200,
+        emissiveIntensity: 2.6,
+        toneMapped: false,
+      }),
     );
     ember.position.set(0, 0.05, 0.18);
     g.add(ember);
@@ -481,7 +427,12 @@ function build3DDecoration(dec: { kind: string; x: number; y: number; scale?: nu
     cast(ring);
     const flame = new THREE.Mesh(
       new THREE.ConeGeometry(0.065, 0.16, 6),
-      new THREE.MeshStandardMaterial({ color: 0xfbbf24, emissive: 0xf97316, emissiveIntensity: 1.8 }),
+      new THREE.MeshStandardMaterial({
+        color: 0xffe48f,
+        emissive: 0xff8c1a,
+        emissiveIntensity: 2.8,
+        toneMapped: false,
+      }),
     );
     flame.position.y = 0.09;
     flame.userData.flicker = true;
@@ -1046,15 +997,40 @@ export function Board3DView({
     scene.environment = envRT.texture;
     scene.environmentIntensity = 0.22;
 
-    // Post-processing: ultra-selective bloom ONLY on blazing sun disc, flames & embers (never tiles!)
+    // Post-processing: GTAO ambient occlusion + selective HDR emissive bloom (matte tiles never glow!)
+    const initW = Math.max(host.clientWidth || 800, 1);
+    const initH = Math.max(host.clientHeight || 600, 1);
     const composer = new EffectComposer(renderer);
     const renderPass = new RenderPass(scene, camera);
     composer.addPass(renderPass);
+
+    const gtaoPass = new GTAOPass(scene, camera, initW, initH);
+    gtaoPass.output = GTAOPass.OUTPUT.Default;
+    gtaoPass.blendIntensity = 0.58;
+    gtaoPass.updateGtaoMaterial({
+      radius: 0.42,
+      distanceExponent: 1.35,
+      thickness: 0.9,
+      distanceFallOff: 0.9,
+      scale: 1.0,
+      samples: 12,
+    });
+    gtaoPass.updatePdMaterial({
+      lumaPhi: 10,
+      depthPhi: 2,
+      normalPhi: 3,
+      radius: 4,
+      radiusExponent: 1,
+      rings: 2,
+      samples: 12,
+    });
+    composer.addPass(gtaoPass);
+
     const bloomPass = new UnrealBloomPass(
-      new THREE.Vector2(host.clientWidth || 800, host.clientHeight || 600),
-      0.13,
-      0.38,
-      1.45, // high HDR threshold so terrain tiles stay rich & matte with zero glow!
+      new THREE.Vector2(initW, initH),
+      0.22,
+      0.5,
+      1.15, // selective threshold: sun disc, flames, beacons & glowing runes bloom; tiles stay matte!
     );
     composer.addPass(bloomPass);
     composer.addPass(new OutputPass());
@@ -1090,15 +1066,17 @@ export function Board3DView({
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
     sun.shadow.camera.near = 2;
-    sun.shadow.camera.far = 48;
-    sun.shadow.camera.left = -18;
-    sun.shadow.camera.right = 18;
-    sun.shadow.camera.top = 18;
-    sun.shadow.camera.bottom = -18;
-    sun.shadow.bias = -0.0004;
-    sun.shadow.normalBias = 0.025;
-    sun.shadow.radius = 2.8;
+    sun.shadow.camera.far = 52;
+    sun.shadow.camera.left = -16;
+    sun.shadow.camera.right = 16;
+    sun.shadow.camera.top = 16;
+    sun.shadow.camera.bottom = -16;
+    sun.shadow.bias = -0.00035;
+    sun.shadow.normalBias = 0.022;
+    sun.shadow.radius = 3.6;
+    sun.shadow.blurSamples = 12;
     scene.add(sun);
+    scene.add(sun.target);
 
     const fill = new THREE.DirectionalLight(initialMood.fillColor, initialMood.fillIntensity);
     fill.position.set(-12, 8, -10);
@@ -1108,10 +1086,15 @@ export function Board3DView({
     rim.position.set(-6, 7, 14);
     scene.add(rim);
 
-    // 3. Custom GLSL Stylized Nordic Fjord Water with Real-Time Shoreline Foam & Aquamarine Shallows!
+    // 3. Custom GLSL Stylized Nordic Fjord Water with Real-Time Planar Reflections & Shoreline Foam!
     const nordicWater = createNordicWater();
+    nordicWater.setReflectionSize(initW, initH);
     scene.add(nordicWater.mesh);
     waterMaskUpdaterRef.current = nordicWater.updateIslandMask;
+
+    // 3b. Volumetric Crepuscular God-Ray Shafts aligned dynamically with the sun!
+    const volumetric = createVolumetricLightShafts();
+    scene.add(volumetric.group);
 
     // 4. Living Nordic Archipelago (Snowy Fjord Mountains, Sea Stacks, Clouds, Flapping Birds & Longships!)
     const livingEnv: AnimatedEnvHandle = buildLivingEnvironment(scene);
@@ -1294,7 +1277,9 @@ export function Board3DView({
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
       composer.setSize(w, h);
+      gtaoPass.setSize(w, h);
       bloomPass.resolution.set(w, h);
+      nordicWater.setReflectionSize(w, h);
     };
     const ro = new ResizeObserver(onResize);
     ro.observe(host);
@@ -1305,6 +1290,7 @@ export function Board3DView({
     const right = new THREE.Vector3();
     const tmpColor = new THREE.Color();
     const tmpSunPos = new THREE.Vector3();
+    const tmpSunWorldPos = new THREE.Vector3();
     let sparkTimer = 0;
     let rafId = 0;
 
@@ -1332,8 +1318,18 @@ export function Board3DView({
         (mood.auroraOpacity - (sky.uniforms['uAuroraOpacity']!.value as number)) * lerpAmt;
 
       tmpSunPos.set(...mood.sunPos);
-      sun.position.lerp(tmpSunPos, lerpAmt);
-      (sky.uniforms['uSunDir']!.value as THREE.Vector3).copy(sun.position).normalize();
+      sun.target.position.copy(bc);
+      tmpSunWorldPos.copy(tmpSunPos).add(bc);
+      sun.position.lerp(tmpSunWorldPos, lerpAmt);
+      const shadowHalf = Math.max(12, Math.min(24, (safeBoundsRef.current?.maxRadius ?? 8) + 6));
+      if (Math.abs(sun.shadow.camera.right - shadowHalf) > 0.5) {
+        sun.shadow.camera.left = -shadowHalf;
+        sun.shadow.camera.right = shadowHalf;
+        sun.shadow.camera.top = shadowHalf;
+        sun.shadow.camera.bottom = -shadowHalf;
+        sun.shadow.camera.updateProjectionMatrix();
+      }
+      (sky.uniforms['uSunDir']!.value as THREE.Vector3).copy(tmpSunPos).normalize();
       sun.color.lerp(tmpColor.setHex(mood.sunColor), lerpAmt);
       sun.intensity += (mood.sunIntensity - sun.intensity) * lerpAmt;
       hemi.color.lerp(tmpColor.setHex(mood.hemiSky), lerpAmt);
@@ -1359,9 +1355,13 @@ export function Board3DView({
       lerpUniformCol(nordicWater.uniforms['uFogColor']!, mood.fogColor);
       nordicWater.uniforms['uFogNear']!.value = fog.near;
       nordicWater.uniforms['uFogFar']!.value = fog.far;
-      (nordicWater.uniforms['uSunDir']!.value as THREE.Vector3).copy(sun.position).normalize();
+      (nordicWater.uniforms['uSunDir']!.value as THREE.Vector3).copy(tmpSunPos).normalize();
       nordicWater.mesh.position.set(bc.x, WATER_Y, bc.z);
       sky.mesh.position.set(bc.x, 0, bc.z);
+
+      // Update volumetric lighting shafts along sun vector (softest in bright day, richest in dusk/sunset)
+      const volStrength = mood.id === 'sunset' ? 0.19 : mood.id === 'creatures' ? 0.16 : mood.id === 'aurora' ? 0.1 : 0.13;
+      volumetric.update(t, tmpSunPos, bc, mood.sunGlowColor, volStrength);
 
       if (activeParticleKind !== mood.particleKind) {
         activeParticleKind = mood.particleKind;
@@ -1501,6 +1501,9 @@ export function Board3DView({
         }
       }
       controls.update();
+      camera.updateMatrixWorld();
+      // Real-time planar reflection pass (mountains, hero islands, sailing longships & tiles!)
+      nordicWater.renderPlanarReflection(renderer, scene, camera, WATER_Y, [volumetric.group]);
       composer.render();
     };
     animate();
@@ -1514,10 +1517,13 @@ export function Board3DView({
       renderer.domElement.removeEventListener('pointermove', onPointerMove);
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
       livingEnv.dispose();
+      volumetric.dispose();
+      nordicWater.dispose();
       particles.dispose();
       particlesRef.current = null;
       envRT.dispose();
       pmrem.dispose();
+      gtaoPass.dispose();
       composer.dispose();
       controls.dispose();
       renderer.dispose();
@@ -1564,8 +1570,20 @@ export function Board3DView({
       for (const rk of t.memberRegions) rkToTerritory.set(rk, t.id);
     }
 
-    const cliffTex = getSharedCliffTexture();
-    const cliffMat = new THREE.MeshStandardMaterial({ map: cliffTex, roughness: 0.9, metalness: 0.04, flatShading: true });
+    const cliffMaps = getProceduralCliffMaps();
+    const terrainNormalMap = getProceduralTerrainNormalMap();
+    const cliffMat = new THREE.MeshStandardMaterial({
+      map: cliffMaps.map,
+      normalMap: cliffMaps.normalMap,
+      normalScale: new THREE.Vector2(1.25, 1.25),
+      displacementMap: cliffMaps.displacementMap,
+      displacementScale: 0.042,
+      displacementBias: -0.02,
+      roughnessMap: cliffMaps.roughnessMap,
+      roughness: 0.9,
+      metalness: 0.04,
+      flatShading: true,
+    });
     const lipMat = new THREE.MeshStandardMaterial({ color: 0x526e32, roughness: 0.88 });
     const regionWorldPos = new Map<string, { x: number; z: number; slot: string }>();
     const regionTileLocalAvoid = new Map<string, Array<{ x: number; y: number; r: number }>>();
@@ -1709,9 +1727,11 @@ export function Board3DView({
         const cellBumpTex = sliceCellTexture(bumpCanvas, cell.x, cell.y, pxPerCell, false);
         const cellTopMat = new THREE.MeshStandardMaterial({
           map: cellTopTex,
+          normalMap: terrainNormalMap,
+          normalScale: new THREE.Vector2(0.45, 0.45),
           bumpMap: cellBumpTex,
-          bumpScale: 0.055,
-          roughness: 0.84,
+          bumpScale: 0.065,
+          roughness: 0.86,
           metalness: 0.03,
         });
 

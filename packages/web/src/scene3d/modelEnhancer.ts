@@ -126,11 +126,11 @@ export function enhanceGlbPrototype(modelId: string, root: THREE.Group): void {
       mat.roughness = 0.28;
       mat.envMapIntensity = 1.1;
     }
-    // 3. Luminous carved runes / magical blue/teal crystals
+    // 3. Luminous carved runes / magical blue/teal crystals (HDR emissive catching selective bloom!)
     else if (isRune && hsl.h > 0.48 && hsl.h < 0.65 && hsl.s > 0.35) {
-      mat.emissive = col.clone().multiplyScalar(0.9);
-      mat.emissiveIntensity = 1.35;
-      mat.roughness = 0.22;
+      mat.emissive = col.clone();
+      mat.emissiveIntensity = 1.95;
+      mat.roughness = 0.2;
     }
     // 4. Lush painterly pine & meadow foliage
     else if (hsl.h > 0.2 && hsl.h < 0.42 && hsl.s > 0.22) {

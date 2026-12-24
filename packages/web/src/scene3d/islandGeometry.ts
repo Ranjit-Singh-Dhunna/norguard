@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { buildAlphaGrassTuft } from './fractalTrees';
 
 function seeded(n: number): number {
   const x = Math.sin(n * 127.1 + 311.7) * 43758.5453123;
@@ -6,8 +7,8 @@ function seeded(n: number): number {
 }
 
 /**
- * Generates a softly sculpted, chamfered Bad North / Dorfromantik rocky cliff block
- * plunging below waterline with subtle organic faceted cliff variation on exposed sides.
+ * Generates a high-detail subdivided, chamfered Bad North / Dorfromantik rocky cliff block
+ * plunging below waterline with organic faceted variation ready for GPU Displacement Mapping!
  */
 export function buildSculptedCliffGeometry(
   size: number,
@@ -15,7 +16,8 @@ export function buildSculptedCliffGeometry(
   seedOffset: number,
   exposed: { n: boolean; e: boolean; s: boolean; w: boolean },
 ): THREE.BufferGeometry {
-  const geo = new THREE.BoxGeometry(size, height, size, 4, 2, 4);
+  // Higher subdivisions (12x6x12) so real GPU displacementMap creates crisp jagged coastal rock relief!
+  const geo = new THREE.BoxGeometry(size, height, size, 12, 6, 12);
   const pos = geo.attributes.position!;
   const half = size / 2;
 
@@ -29,16 +31,18 @@ export function buildSculptedCliffGeometry(
     const onWest = x < -half + 0.04;
     const onEast = x > half - 0.04;
     const isBottom = y < 0;
+    const yNorm = Math.max(0, Math.min(1, (y + height / 2) / height));
 
     // Taper lower cliff slightly inward so islands feel carved & grounded in the fjord
-    const taper = isBottom ? 0.94 : 1.0;
-    const noise = (seeded(seedOffset + i * 7.31) - 0.5) * 0.06;
+    const taper = isBottom ? 0.92 + yNorm * 0.08 : 1.0;
+    const ledgeWave = Math.sin(yNorm * Math.PI * 3.0 + seedOffset * 0.3) * 0.028;
+    const noise = (seeded(seedOffset + i * 7.31) - 0.5) * 0.055;
 
     if ((onNorth && exposed.n) || (onSouth && exposed.s)) {
-      z = z * taper + (onSouth ? 1 : -1) * noise * (isBottom ? 1.5 : 0.7);
+      z = z * taper + (onSouth ? 1 : -1) * (noise + ledgeWave) * (isBottom ? 1.4 : 0.72);
     }
     if ((onWest && exposed.w) || (onEast && exposed.e)) {
-      x = x * taper + (onEast ? 1 : -1) * noise * (isBottom ? 1.5 : 0.7);
+      x = x * taper + (onEast ? 1 : -1) * (noise + ledgeWave) * (isBottom ? 1.4 : 0.72);
     }
 
     pos.setXYZ(i, x, y, z);
@@ -48,8 +52,8 @@ export function buildSculptedCliffGeometry(
 }
 
 /**
- * Adds charming coastal boulders, tiny sea-cliff pebbles & overhanging grass lip shrubs
- * ONLY along exposed ocean-facing edges (so adjacent land tiles fuse seamlessly!).
+ * Adds charming coastal boulders, tiny sea-cliff pebbles, overhanging moss cushions,
+ * and alpha-masked meadow grass tufts ONLY along exposed ocean-facing edges!
  */
 export function buildCoastalEdgeTrim(
   cellLocalX: number,
@@ -118,6 +122,21 @@ export function buildCoastalEdgeTrim(
         cellLocalZ + s.dz * 0.99 + s.tz * along,
       );
       g.add(tuft);
+    }
+
+    // Crisp alpha-masked coastal grass blade tufts swaying along grassy tile rims!
+    if (!isSnow) {
+      for (let gt = 0; gt < 2; gt++) {
+        const along = (seeded(seedOffset + 220 + si * 29 + gt * 17) - 0.5) * (cellSize * 0.72);
+        const grass = buildAlphaGrassTuft(0.55 + seeded(seedOffset + gt * 13 + si) * 0.35);
+        grass.position.set(
+          cellLocalX + s.dx * 0.93 + s.tx * along,
+          topY - 0.005,
+          cellLocalZ + s.dz * 0.93 + s.tz * along,
+        );
+        grass.rotation.y = seeded(seedOffset + 310 + gt * 7 + si) * Math.PI;
+        g.add(grass);
+      }
     }
   });
 
