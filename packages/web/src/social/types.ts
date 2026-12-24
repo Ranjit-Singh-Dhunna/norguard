@@ -49,6 +49,8 @@ export interface SocialProvider {
   signInWithEmail(email: string, password: string): Promise<void>;
   sendMagicLink(email: string): Promise<{ message: string }>;
   resendConfirmation(email: string): Promise<{ message: string }>;
+  sendPasswordReset(email: string): Promise<{ message: string }>;
+  updatePassword(newPassword: string): Promise<{ message: string }>;
   signOut(): Promise<void>;
   addFriendByEmail(email: string): Promise<{ message: string }>;
   respondFriendRequest(friendshipId: string, accept: boolean): Promise<void>;

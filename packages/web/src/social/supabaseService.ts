@@ -162,7 +162,12 @@ export function createSupabaseSocialProvider(supabaseUrl: string, anonKey: strin
             });
             authFeedback = {
               kind: 'ok',
-              text: linkType === 'signup' ? 'Email confirmed! You are signed in.' : 'Signed in!',
+              text:
+                linkType === 'signup'
+                  ? 'Email confirmed! You are signed in.'
+                  : linkType === 'recovery'
+                    ? 'Signed in! You can set a new password below.'
+                    : 'Signed in!',
             };
           }
         } else {
@@ -171,6 +176,17 @@ export function createSupabaseSocialProvider(supabaseUrl: string, anonKey: strin
       } catch {
         authFeedback = { kind: 'err', text: 'Could not complete email sign-in. Please try again.' };
       }
+      cleanUrlKeepRoom();
+      notify();
+      return;
+    }
+
+    const pkceCode = queryParams.get('code');
+    if (pkceCode) {
+      authFeedback = {
+        kind: 'err',
+        text: 'This email link used PKCE flow. Please use Sign In or request a new Email Login Link.',
+      };
       cleanUrlKeepRoom();
       notify();
       return;
@@ -433,14 +449,56 @@ export function createSupabaseSocialProvider(supabaseUrl: string, anonKey: strin
     });
     const data = await readJsonSafe(res);
     if (!res.ok) {
+      const code = typeof data.error_code === 'string' ? data.error_code : '';
       const msg = extractApiError(data, 'Invalid email or password.');
-      if (msg.toLowerCase().includes('email not confirmed')) {
-        throw new Error('Email not confirmed yet. Open the confirmation email or tap Resend Confirmation.');
+      if (code === 'email_not_confirmed' || msg.toLowerCase().includes('email not confirmed')) {
+        throw new Error('Email not confirmed yet. Tap Resend Confirmation Email or use Send Email Login Link.');
+      }
+      if (code === 'invalid_credentials' || msg.toLowerCase().includes('invalid login credentials')) {
+        throw new Error('Wrong email or password. If you joined via Email Login Link, use Send Email Login Link or Reset / Set Password.');
       }
       throw new Error(msg);
     }
     saveAuthResponse(data as Parameters<typeof saveAuthResponse>[0]);
     notify();
+  };
+
+  const sendPasswordReset = async (email: string) => {
+    ensureConfigValid();
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail || !cleanEmail.includes('@')) throw new Error('Enter your email address first.');
+    const redirectTo = getAppRedirectUrl();
+    const qs = redirectTo ? `?redirect_to=${encodeURIComponent(redirectTo)}` : '';
+    const res = await fetch(`${baseUrl}/auth/v1/recover${qs}`, {
+      method: 'POST',
+      headers: { apikey: anonKey, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: cleanEmail }),
+    });
+    const data = await readJsonSafe(res);
+    if (!res.ok) {
+      throw new Error(extractApiError(data, 'Could not send password reset email.'));
+    }
+    return { message: 'Password reset link sent! Open it from your email to set a new password.' };
+  };
+
+  const updatePassword = async (newPassword: string) => {
+    const session = await getValidSession();
+    if (!session) throw new Error('Sign in first using your email link.');
+    if (newPassword.length < 6) throw new Error('Password must be at least 6 characters.');
+    const res = await fetch(`${baseUrl}/auth/v1/user`, {
+      method: 'PUT',
+      headers: {
+        apikey: anonKey,
+        Authorization: `Bearer ${session.access_token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ password: newPassword }),
+    });
+    const data = await readJsonSafe(res);
+    if (!res.ok) {
+      throw new Error(extractApiError(data, 'Could not update password.'));
+    }
+    return { message: 'Password updated! You can sign in with it anytime.' };
   };
 
   const sendMagicLink = async (email: string) => {
@@ -663,6 +721,8 @@ export function createSupabaseSocialProvider(supabaseUrl: string, anonKey: strin
     signInWithEmail,
     sendMagicLink,
     resendConfirmation,
+    sendPasswordReset,
+    updatePassword,
     signOut,
     addFriendByEmail,
     respondFriendRequest,

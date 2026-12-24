@@ -173,6 +173,19 @@ export function createLocalSocialProvider(): SocialProvider {
     async resendConfirmation() {
       return { message: 'Local preview accounts do not require email confirmation.' };
     },
+    async sendPasswordReset() {
+      return { message: 'Password resets require Supabase configuration.' };
+    },
+    async updatePassword(newPassword) {
+      const db = readDb();
+      const uid = readUid();
+      const acc = db.accounts.find((a) => a.id === uid);
+      if (!acc) throw new Error('Sign in first.');
+      if (newPassword.length < 6) throw new Error('Password must be at least 6 characters.');
+      acc.passwordHash = simpleHash(newPassword);
+      writeDb(db);
+      return { message: 'Password updated!' };
+    },
     async signOut() {
       window.sessionStorage.removeItem(SESSION_KEY);
       notify();

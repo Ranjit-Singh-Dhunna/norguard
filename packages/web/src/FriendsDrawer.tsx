@@ -33,12 +33,18 @@ export function FriendsDrawer({
   const [friendEmail, setFriendEmail] = useState('');
   const [busy, setBusy] = useState(false);
   const [needsConfirmEmail, setNeedsConfirmEmail] = useState(false);
+  const [showResetLink, setShowResetLink] = useState(false);
+  const [newPassword, setNewPassword] = useState('');
+  const [showChangePw, setShowChangePw] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [statusMsg, setStatusMsg] = useState<AuthFeedback | null>(initialNotice ?? null);
 
   useEffect(() => {
     if (initialNotice) {
       setStatusMsg(initialNotice);
+      if (initialNotice.text.toLowerCase().includes('set a new password')) {
+        setShowChangePw(true);
+      }
       onClearInitialNotice?.();
     }
   }, [initialNotice]);
@@ -52,8 +58,12 @@ export function FriendsDrawer({
       if (okMsg) setStatusMsg({ kind: 'ok', text: okMsg });
     } catch (err) {
       const text = err instanceof Error ? err.message : 'Something went wrong.';
-      if (text.toLowerCase().includes('not confirmed')) {
+      const low = text.toLowerCase();
+      if (low.includes('not confirmed')) {
         setNeedsConfirmEmail(true);
+      }
+      if (low.includes('wrong email or password') || low.includes('invalid')) {
+        setShowResetLink(true);
       }
       setStatusMsg({ kind: 'err', text });
     } finally {
@@ -120,6 +130,37 @@ export function FriendsDrawer({
               Sign Out
             </button>
           </div>
+
+          {/* Set / Reset Password when arriving via recovery email link */}
+          {showChangePw && (
+            <div className="friends-section">
+              <div className="friends-sec-title">Set New Password</div>
+              <form
+                className="friends-add-row"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (busy || newPassword.length < 6) return;
+                  void run(async () => {
+                    const res = await provider.updatePassword(newPassword);
+                    setNewPassword('');
+                    setShowChangePw(false);
+                    return res.message;
+                  });
+                }}
+              >
+                <input
+                  type="password"
+                  placeholder="New password (min 6)"
+                  autoComplete="new-password"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                />
+                <button type="submit" className="primary" disabled={busy || newPassword.length < 6}>
+                  Save
+                </button>
+              </form>
+            </div>
+          )}
 
           {/* Incoming Game Invites */}
           {snapshot.incomingInvites.length > 0 && (
@@ -404,6 +445,22 @@ export function FriendsDrawer({
               }
             >
               Send Email Login Link
+            </button>
+          )}
+
+          {snapshot.mode === 'supabase' && (authTab === 'signin' || showResetLink) && (
+            <button
+              type="button"
+              className="friends-magic-btn"
+              disabled={busy || !email.trim()}
+              onClick={() =>
+                run(async () => {
+                  const res = await provider.sendPasswordReset(email);
+                  return res.message;
+                })
+              }
+            >
+              Reset / Set Password
             </button>
           )}
         </form>
