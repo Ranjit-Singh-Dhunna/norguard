@@ -144,15 +144,27 @@ export function createLocalSocialProvider(): SocialProvider {
       window.sessionStorage.removeItem(SESSION_KEY);
       notify();
     },
-    async addFriendByEmail(email) {
+    async addFriendByEmail(query) {
       const db = readDb();
       const me = db.accounts.find((a) => a.id === readUid());
       if (!me) throw new Error('Sign in first.');
-      const cleanEmail = email.trim().toLowerCase();
-      if (!cleanEmail || !cleanEmail.includes('@')) throw new Error('Enter a valid email address.');
-      if (cleanEmail === me.email) throw new Error('You cannot add yourself.');
-      const target = db.accounts.find((a) => a.email === cleanEmail);
-      if (!target) throw new Error('No player found with that email yet. Ask them to sign in once!');
+      const raw = query.trim();
+      if (!raw) throw new Error('Enter a friend’s name or email.');
+      let target: UserProfile | undefined;
+      if (raw.includes('@')) {
+        const cleanEmail = raw.toLowerCase();
+        if (cleanEmail === me.email) throw new Error('You cannot add yourself.');
+        target = db.accounts.find((a) => a.email === cleanEmail);
+        if (!target) throw new Error('No player found with that email yet. Ask them to sign in once!');
+      } else {
+        const matches = db.accounts.filter(
+          (a) => a.id !== me.id && a.displayName.toLowerCase() === raw.toLowerCase(),
+        );
+        if (matches.length === 0) throw new Error('No player found with that name. Try their email instead.');
+        if (matches.length > 1) throw new Error('Multiple players share that name — enter their email instead.');
+        target = matches[0];
+      }
+      if (!target) throw new Error('Player not found.');
       const existing = db.friendships.find(
         (f) =>
           (f.requesterId === me.id && f.addresseeId === target.id) ||

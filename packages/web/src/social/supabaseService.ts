@@ -440,23 +440,42 @@ export function createSupabaseSocialProvider(supabaseUrl: string, anonKey: strin
     notify();
   };
 
-  const addFriendByEmail = async (email: string): Promise<{ message: string }> => {
+  const addFriendByEmail = async (query: string): Promise<{ message: string }> => {
     const session = await getValidSession();
     if (!session) throw new Error('Sign in first.');
-    const targetEmail = email.trim().toLowerCase();
-    if (!targetEmail || !targetEmail.includes('@')) throw new Error('Enter a valid email address.');
-    if (targetEmail === (session.user.email ?? '').toLowerCase()) {
-      throw new Error('You cannot add yourself.');
-    }
+    const raw = query.trim();
+    if (!raw) throw new Error('Enter a friend’s name or email.');
 
-    const found = await restFetch<Array<{ id: string; display_name: string }>>(
-      `profiles?email=eq.${encodeURIComponent(targetEmail)}&select=id,display_name`,
-      { method: 'GET', token: session.access_token },
-    );
-    if (!found[0]) {
-      throw new Error('No player found with that email yet. Ask them to sign in once!');
+    let found: Array<{ id: string; display_name: string; email: string }>;
+    if (raw.includes('@')) {
+      const targetEmail = raw.toLowerCase();
+      if (targetEmail === (session.user.email ?? '').toLowerCase()) {
+        throw new Error('You cannot add yourself.');
+      }
+      found = await restFetch<Array<{ id: string; display_name: string; email: string }>>(
+        `profiles?email=eq.${encodeURIComponent(targetEmail)}&select=id,display_name,email`,
+        { method: 'GET', token: session.access_token },
+      );
+      if (!found[0]) {
+        throw new Error('No player found with that email yet. Ask them to sign in once!');
+      }
+    } else {
+      // Exact case-insensitive match by display name
+      const escaped = raw.replace(/[%_*]/g, '');
+      found = await restFetch<Array<{ id: string; display_name: string; email: string }>>(
+        `profiles?display_name=ilike.${encodeURIComponent(escaped)}&select=id,display_name,email&limit=5`,
+        { method: 'GET', token: session.access_token },
+      );
+      found = found.filter((p) => p.id !== session.user.id);
+      if (found.length === 0) {
+        throw new Error('No player found with that name. Try their email instead.');
+      }
+      if (found.length > 1) {
+        throw new Error('Multiple players share that name — enter their email instead.');
+      }
     }
-    const peerId = found[0].id;
+    const peerId = found[0]!.id;
+    const peerName = found[0]!.display_name;
     const uid = session.user.id;
 
     const existing = await restFetch<Array<{
@@ -469,7 +488,7 @@ export function createSupabaseSocialProvider(supabaseUrl: string, anonKey: strin
     );
     if (existing[0]) {
       if (existing[0].status === 'accepted') {
-        throw new Error(`You and ${found[0].display_name} are already friends!`);
+        throw new Error(`You and ${peerName} are already friends!`);
       }
       if (existing[0].requester_id === uid) {
         throw new Error('Friend request already sent (pending).');
@@ -480,7 +499,7 @@ export function createSupabaseSocialProvider(supabaseUrl: string, anonKey: strin
         body: JSON.stringify({ status: 'accepted', updated_at: new Date().toISOString() }),
       });
       notify();
-      return { message: `Accepted ${found[0].display_name}'s request — you're now friends!` };
+      return { message: `Accepted ${peerName}'s request — you're now friends!` };
     }
 
     await restFetch('friendships', {
@@ -493,7 +512,7 @@ export function createSupabaseSocialProvider(supabaseUrl: string, anonKey: strin
       }),
     });
     notify();
-    return { message: `Friend request sent to ${found[0].display_name}!` };
+    return { message: `Friend request sent to ${peerName}!` };
   };
 
   const respondFriendRequest = async (friendshipId: string, accept: boolean) => {

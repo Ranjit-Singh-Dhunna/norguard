@@ -649,7 +649,7 @@ export function App() {
                       }
                     }}
                   >
-                    Join
+                    Start
                   </button>
                 </div>
               </>
@@ -674,7 +674,8 @@ export function App() {
                 </div>
                 {onlineLobby.players.map((p) => (
                   <div key={p.id} className="stats-row" style={{ marginBottom: 4 }}>
-                    <b>{p.name}</b> <span style={{ opacity: 0.72 }}>· Random Clan</span> {p.connected ? '●' : '○'}
+                    <b>{p.name}</b>
+                    {p.id === onlineLobby.hostId && <span style={{ opacity: 0.72 }}> · Creator</span>}
                   </div>
                 ))}
                 {onlinePlayerId === onlineLobby.hostId && (

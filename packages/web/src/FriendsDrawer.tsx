@@ -51,6 +51,13 @@ export function FriendsDrawer({
     }
   }, [initialNotice]);
 
+  // Auto-hide transient success notices (e.g. "Invited ... to Room ...!") after a few seconds
+  useEffect(() => {
+    if (!statusMsg || statusMsg.kind !== 'ok') return;
+    const id = window.setTimeout(() => setStatusMsg(null), 3500);
+    return () => window.clearTimeout(id);
+  }, [statusMsg]);
+
   useEffect(() => {
     if (cooldown <= 0) return;
     const id = window.setTimeout(() => setCooldown((c) => Math.max(0, c - 1)), 1000);
@@ -86,46 +93,6 @@ export function FriendsDrawer({
     setCopiedLink(true);
     window.setTimeout(() => setCopiedLink(false), 1800);
   };
-
-  // First-time onboarding: one calm input to pick your Viking name
-  if (snapshot.user && snapshot.user.needsNameSetup) {
-    return (
-      <div className="modal-backdrop" style={{ zIndex: 85 }} onClick={onClose}>
-        <div className="friends-drawer" onClick={(e) => e.stopPropagation()}>
-          <div className="friends-head">
-            <h2>Welcome!</h2>
-            <button className="friends-close-btn" onClick={onClose} aria-label="Close">
-              ×
-            </button>
-          </div>
-          {statusMsg && <div className={`friends-notice ${statusMsg.kind}`}>{statusMsg.text}</div>}
-          <form
-            className="friends-auth-body"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (busy || !vikingName.trim()) return;
-              void run(async () => {
-                await provider.updateDisplayName(vikingName);
-              });
-            }}
-          >
-            <p className="friends-hint">Pick the name your friends will see.</p>
-            <input
-              type="text"
-              placeholder="Your Viking name"
-              autoFocus
-              maxLength={28}
-              value={vikingName}
-              onChange={(e) => setVikingName(e.target.value)}
-            />
-            <button type="submit" className="primary friends-submit" disabled={busy || !vikingName.trim()}>
-              {busy ? 'Saving…' : 'Continue'}
-            </button>
-          </form>
-        </div>
-      </div>
-    );
-  }
 
   // Signed in: floating top-right panel matching the in-game Log drawer
   if (snapshot.user) {
@@ -241,8 +208,8 @@ export function FriendsDrawer({
               }}
             >
               <input
-                type="email"
-                placeholder="Friend's email"
+                type="text"
+                placeholder="Email or friend's name"
                 value={friendEmail}
                 onChange={(e) => setFriendEmail(e.target.value)}
               />
@@ -389,7 +356,7 @@ export function FriendsDrawer({
             }}
           >
             <p className="friends-hint">
-              Enter your email to get a one-click sign-in link. No password needed.
+              Enter your email to manage friends
             </p>
             <input
               type="email"
