@@ -1882,6 +1882,12 @@ body {
   cursor: pointer;
 }
 
+.friends-close-btn:hover:not(:disabled) {
+  background: #cbc2b1 !important;
+  border-color: var(--sea-teal) !important;
+  color: #10202b !important;
+}
+
 .friends-notice {
   padding: 8px 11px;
   border-radius: 10px;
@@ -1938,6 +1944,18 @@ body {
   color: #ffffff;
 }
 
+.friends-tabs button:hover:not(:disabled):not(.active) {
+  background: #dfd7c6 !important;
+  border-color: transparent !important;
+  color: #10202b !important;
+}
+
+.friends-tabs button.active:hover:not(:disabled) {
+  background: #175c6c !important;
+  border-color: transparent !important;
+  color: #ffffff !important;
+}
+
 .friends-drawer input,
 .friends-floating-drawer input {
   width: 100%;
@@ -1970,6 +1988,14 @@ body {
   cursor: pointer;
 }
 
+.friends-submit:hover:not(:disabled),
+.friends-add-row button:hover:not(:disabled),
+.friends-item-actions button.primary:hover:not(:disabled) {
+  background: linear-gradient(180deg, #fbd062 0%, #eda828 100%) !important;
+  border-color: #8f5804 !important;
+  color: #1b1202 !important;
+}
+
 .friends-magic-btn,
 .friends-link-btn {
   padding: 7px 11px;
@@ -1980,6 +2006,14 @@ body {
   font-size: 12px;
   font-weight: 700;
   cursor: pointer;
+}
+
+.friends-magic-btn:hover:not(:disabled),
+.friends-link-btn:hover:not(:disabled),
+.friends-item-actions button:hover:not(:disabled):not(.primary) {
+  background: #cbc2b1 !important;
+  border-color: var(--sea-teal) !important;
+  color: #10202b !important;
 }
 
 .friends-profile-row {

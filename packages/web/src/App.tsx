@@ -526,8 +526,15 @@ export function App() {
           />
         )}
 
-        {/* Top-right landing bar: Friends tab (left of i button) + i Guide button */}
+        {/* Top-right landing bar: i Guide button (left) + Friends button (right) */}
         <div className="landing-top-right">
+          <button
+            className="landing-pill-btn guide-i-btn"
+            onClick={() => setShowGuide(true)}
+            title="Game Guide & Rules"
+          >
+            i
+          </button>
           <button
             className={`landing-pill-btn ${showFriends ? 'active' : ''}`}
             onClick={() => setShowFriends((v) => !v)}
@@ -535,13 +542,6 @@ export function App() {
           >
             Friends
             {socialBadgeCount > 0 && <span className="friends-badge-dot">{socialBadgeCount}</span>}
-          </button>
-          <button
-            className="landing-pill-btn guide-i-btn"
-            onClick={() => setShowGuide(true)}
-            title="Game Guide & Rules"
-          >
-            i
           </button>
         </div>
 
