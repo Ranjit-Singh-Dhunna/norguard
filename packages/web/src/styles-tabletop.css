@@ -2111,6 +2111,63 @@ body {
   font-weight: 800;
 }
 
+.friends-otp-input {
+  text-align: center !important;
+  font-family: 'Space Grotesk', 'Inter', monospace !important;
+  font-size: 26px !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.36em !important;
+  padding: 12px 10px 12px 18px !important;
+}
+
+.friends-otp-links {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 2px 0;
+}
+
+.friends-text-link {
+  background: transparent !important;
+  border: none !important;
+  padding: 4px 2px !important;
+  color: var(--sea-teal) !important;
+  font-size: 12px !important;
+  font-weight: 700 !important;
+  cursor: pointer;
+  box-shadow: none !important;
+}
+
+.friends-text-link:hover:not(:disabled) {
+  background: transparent !important;
+  color: #114552 !important;
+  text-decoration: underline;
+}
+
+.friends-text-link:disabled {
+  color: var(--ink-muted) !important;
+  cursor: default;
+}
+
+.friends-name-edit-btn {
+  background: transparent !important;
+  border: none !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  text-align: left;
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--ink) !important;
+  cursor: pointer;
+  box-shadow: none !important;
+}
+
+.friends-name-edit-btn:hover {
+  background: transparent !important;
+  color: var(--sea-teal) !important;
+  text-decoration: underline;
+}
+
 .friends-add-row {
   display: flex;
   gap: 8px;

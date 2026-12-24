@@ -5,6 +5,7 @@ interface FriendsDrawerProps {
   provider: SocialProvider;
   snapshot: SocialSnapshot;
   activeRoomCode: string | null;
+  defaultDisplayName?: string;
   initialNotice?: AuthFeedback | null;
   onClearInitialNotice?: () => void;
   onClose: () => void;
@@ -14,10 +15,17 @@ interface FriendsDrawerProps {
   onDeclineInvite: (inviteId: string) => Promise<void>;
 }
 
+/**
+ * Effortless Passwordless Friends & Invites:
+ * - Signed out: 1 input (`email`) -> 6-digit code -> auto-signs in! (No passwords, no tabs, no redirects!)
+ * - First-time player: quick 1-step "Pick your Viking name"
+ * - Signed in: sleek top-right floating drawer matching the in-game Log drawer
+ */
 export function FriendsDrawer({
   provider,
   snapshot,
   activeRoomCode,
+  defaultDisplayName,
   initialNotice,
   onClearInitialNotice,
   onClose,
@@ -26,28 +34,29 @@ export function FriendsDrawer({
   onAcceptInvite,
   onDeclineInvite,
 }: FriendsDrawerProps) {
-  const [authTab, setAuthTab] = useState<'signin' | 'signup'>('signin');
+  const [step, setStep] = useState<'email' | 'code'>('email');
   const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [displayName, setDisplayName] = useState('');
+  const [code, setCode] = useState('');
+  const [vikingName, setVikingName] = useState(defaultDisplayName?.trim() || '');
+  const [editingName, setEditingName] = useState(false);
   const [friendEmail, setFriendEmail] = useState('');
   const [busy, setBusy] = useState(false);
-  const [needsConfirmEmail, setNeedsConfirmEmail] = useState(false);
-  const [showResetLink, setShowResetLink] = useState(false);
-  const [newPassword, setNewPassword] = useState('');
-  const [showChangePw, setShowChangePw] = useState(false);
+  const [cooldown, setCooldown] = useState(0);
   const [copiedLink, setCopiedLink] = useState(false);
   const [statusMsg, setStatusMsg] = useState<AuthFeedback | null>(initialNotice ?? null);
 
   useEffect(() => {
     if (initialNotice) {
       setStatusMsg(initialNotice);
-      if (initialNotice.text.toLowerCase().includes('set a new password')) {
-        setShowChangePw(true);
-      }
       onClearInitialNotice?.();
     }
   }, [initialNotice]);
+
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const id = window.setTimeout(() => setCooldown((c) => Math.max(0, c - 1)), 1000);
+    return () => window.clearTimeout(id);
+  }, [cooldown]);
 
   const run = async (fn: () => Promise<string | void>) => {
     setBusy(true);
@@ -57,18 +66,19 @@ export function FriendsDrawer({
       await onRefresh();
       if (okMsg) setStatusMsg({ kind: 'ok', text: okMsg });
     } catch (err) {
-      const text = err instanceof Error ? err.message : 'Something went wrong.';
-      const low = text.toLowerCase();
-      if (low.includes('not confirmed')) {
-        setNeedsConfirmEmail(true);
-      }
-      if (low.includes('wrong email or password') || low.includes('invalid')) {
-        setShowResetLink(true);
-      }
-      setStatusMsg({ kind: 'err', text });
+      setStatusMsg({ kind: 'err', text: err instanceof Error ? err.message : 'Something went wrong.' });
     } finally {
       setBusy(false);
     }
+  };
+
+  const handleVerifyCode = (digits: string) => {
+    if (busy || digits.length !== 6) return;
+    void run(async () => {
+      await provider.verifyEmailCode(email, digits);
+      setCode('');
+      setStep('email');
+    });
   };
 
   const copyInviteLink = async (roomCode: string) => {
@@ -87,6 +97,46 @@ export function FriendsDrawer({
     window.setTimeout(() => setCopiedLink(false), 1800);
   };
 
+  // First-time onboarding: one calm input to pick your Viking name
+  if (snapshot.user && snapshot.user.needsNameSetup) {
+    return (
+      <div className="modal-backdrop" style={{ zIndex: 85 }} onClick={onClose}>
+        <div className="friends-drawer" onClick={(e) => e.stopPropagation()}>
+          <div className="friends-head">
+            <h2>Welcome!</h2>
+            <button className="friends-close-btn" onClick={onClose} aria-label="Close">
+              ×
+            </button>
+          </div>
+          {statusMsg && <div className={`friends-notice ${statusMsg.kind}`}>{statusMsg.text}</div>}
+          <form
+            className="friends-auth-body"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (busy || !vikingName.trim()) return;
+              void run(async () => {
+                await provider.updateDisplayName(vikingName);
+              });
+            }}
+          >
+            <p className="friends-hint">Pick the name your friends will see.</p>
+            <input
+              type="text"
+              placeholder="Your Viking name"
+              autoFocus
+              maxLength={28}
+              value={vikingName}
+              onChange={(e) => setVikingName(e.target.value)}
+            />
+            <button type="submit" className="primary friends-submit" disabled={busy || !vikingName.trim()}>
+              {busy ? 'Saving…' : 'Continue'}
+            </button>
+          </form>
+        </div>
+      </div>
+    );
+  }
+
   // Signed in: floating top-right panel matching the in-game Log drawer
   if (snapshot.user) {
     const pendingInviteIds = new Set(
@@ -104,61 +154,63 @@ export function FriendsDrawer({
           </button>
         </div>
 
-        {statusMsg && (
-          <div className={`friends-notice ${statusMsg.kind}`}>
-            {statusMsg.text}
-          </div>
-        )}
+        {statusMsg && <div className={`friends-notice ${statusMsg.kind}`}>{statusMsg.text}</div>}
 
         <div className="friends-body">
           {/* Compact Signed-in Profile Row */}
-          <div className="friends-profile-row">
-            <div
-              className="friends-avatar small"
-              style={{ background: snapshot.user.avatarColor }}
+          {editingName ? (
+            <form
+              className="friends-add-row"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (busy || !vikingName.trim()) return;
+                void run(async () => {
+                  await provider.updateDisplayName(vikingName);
+                  setEditingName(false);
+                });
+              }}
             >
-              {snapshot.user.displayName.slice(0, 1).toUpperCase()}
-            </div>
-            <div className="friends-profile-meta">
-              <strong>{snapshot.user.displayName}</strong>
-              <span>{snapshot.user.email}</span>
-            </div>
-            <button
-              className="friends-link-btn"
-              onClick={() => run(() => provider.signOut())}
-            >
-              Sign Out
-            </button>
-          </div>
-
-          {/* Set / Reset Password when arriving via recovery email link */}
-          {showChangePw && (
-            <div className="friends-section">
-              <div className="friends-sec-title">Set New Password</div>
-              <form
-                className="friends-add-row"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (busy || newPassword.length < 6) return;
-                  void run(async () => {
-                    const res = await provider.updatePassword(newPassword);
-                    setNewPassword('');
-                    setShowChangePw(false);
-                    return res.message;
-                  });
-                }}
+              <input
+                type="text"
+                autoFocus
+                maxLength={28}
+                placeholder="Your name"
+                value={vikingName}
+                onChange={(e) => setVikingName(e.target.value)}
+              />
+              <button type="submit" className="primary" disabled={busy || !vikingName.trim()}>
+                Save
+              </button>
+              <button
+                type="button"
+                className="friends-link-btn"
+                onClick={() => setEditingName(false)}
               >
-                <input
-                  type="password"
-                  placeholder="New password (min 6)"
-                  autoComplete="new-password"
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                />
-                <button type="submit" className="primary" disabled={busy || newPassword.length < 6}>
-                  Save
+                ×
+              </button>
+            </form>
+          ) : (
+            <div className="friends-profile-row">
+              <div className="friends-avatar small" style={{ background: snapshot.user.avatarColor }}>
+                {snapshot.user.displayName.slice(0, 1).toUpperCase()}
+              </div>
+              <div className="friends-profile-meta">
+                <button
+                  type="button"
+                  className="friends-name-edit-btn"
+                  title="Rename"
+                  onClick={() => {
+                    setVikingName(snapshot.user!.displayName);
+                    setEditingName(true);
+                  }}
+                >
+                  {snapshot.user.displayName}
                 </button>
-              </form>
+                <span>{snapshot.user.email}</span>
+              </div>
+              <button className="friends-link-btn" onClick={() => run(() => provider.signOut())}>
+                Sign Out
+              </button>
             </div>
           )}
 
@@ -173,15 +225,10 @@ export function FriendsDrawer({
                     <span>Room {inv.roomCode}</span>
                   </div>
                   <div className="friends-item-actions">
-                    <button
-                      className="primary"
-                      onClick={() => run(() => onAcceptInvite(inv.id, inv.roomCode))}
-                    >
+                    <button className="primary" onClick={() => run(() => onAcceptInvite(inv.id, inv.roomCode))}>
                       Join
                     </button>
-                    <button onClick={() => run(() => onDeclineInvite(inv.id))}>
-                      Dismiss
-                    </button>
+                    <button onClick={() => run(() => onDeclineInvite(inv.id))}>×</button>
                   </div>
                 </div>
               ))}
@@ -209,11 +256,7 @@ export function FriendsDrawer({
                 value={friendEmail}
                 onChange={(e) => setFriendEmail(e.target.value)}
               />
-              <button
-                type="submit"
-                className="primary"
-                disabled={busy || !friendEmail.trim()}
-              >
+              <button type="submit" className="primary" disabled={busy || !friendEmail.trim()}>
                 Add
               </button>
             </form>
@@ -237,7 +280,7 @@ export function FriendsDrawer({
                       Accept
                     </button>
                     <button onClick={() => run(() => provider.respondFriendRequest(req.friendshipId, false))}>
-                      Decline
+                      ×
                     </button>
                   </div>
                 </div>
@@ -267,10 +310,7 @@ export function FriendsDrawer({
                 const alreadyInvited = Boolean(activeRoomCode && pendingInviteIds.has(fr.user.id));
                 return (
                   <div key={fr.friendshipId} className="friends-item">
-                    <div
-                      className="friends-avatar small"
-                      style={{ background: fr.user.avatarColor }}
-                    >
+                    <div className="friends-avatar small" style={{ background: fr.user.avatarColor }}>
                       {fr.user.displayName.slice(0, 1).toUpperCase()}
                     </div>
                     <div className="friends-item-info">
@@ -331,7 +371,7 @@ export function FriendsDrawer({
     );
   }
 
-  // Signed-out: clean centered Email Login modal
+  // Signed-out: effortless 2-step Passwordless 6-digit Email Code
   return (
     <div className="modal-backdrop" style={{ zIndex: 85 }} onClick={onClose}>
       <div className="friends-drawer" onClick={(e) => e.stopPropagation()}>
@@ -342,128 +382,102 @@ export function FriendsDrawer({
           </button>
         </div>
 
-        {statusMsg && (
-          <div className={`friends-notice ${statusMsg.kind}`}>
-            {statusMsg.text}
-          </div>
-        )}
+        {statusMsg && <div className={`friends-notice ${statusMsg.kind}`}>{statusMsg.text}</div>}
 
-        <form
-          className="friends-auth-body"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (busy || !email.trim() || password.length < 6) return;
-            void run(async () => {
-              if (authTab === 'signup') {
-                const res = await provider.signUpWithEmail(email, password, displayName);
-                if (res.needsEmailConfirm) setNeedsConfirmEmail(true);
-                return res.message ?? 'Account created!';
-              }
-              await provider.signInWithEmail(email, password);
-            });
-          }}
-        >
-          <p className="friends-hint">
-            Sign in with email to add friends and send instant game invites.
-          </p>
-
-          <div className="friends-tabs">
-            <button
-              type="button"
-              className={authTab === 'signin' ? 'active' : ''}
-              onClick={() => { setAuthTab('signin'); setStatusMsg(null); }}
-            >
-              Sign In
+        {step === 'email' ? (
+          <form
+            className="friends-auth-body"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (busy || !email.trim()) return;
+              void run(async () => {
+                const res = await provider.requestEmailCode(email);
+                setStep('code');
+                setCode('');
+                setCooldown(30);
+                return res.message;
+              });
+            }}
+          >
+            <p className="friends-hint">
+              Enter your email to get a 6-digit sign-in code. No password needed.
+            </p>
+            <input
+              type="email"
+              placeholder="you@example.com"
+              autoComplete="email"
+              autoFocus
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+            />
+            <button type="submit" className="primary friends-submit" disabled={busy || !email.trim()}>
+              {busy ? 'Sending…' : 'Send Code'}
             </button>
-            <button
-              type="button"
-              className={authTab === 'signup' ? 'active' : ''}
-              onClick={() => { setAuthTab('signup'); setStatusMsg(null); }}
-            >
-              Create Account
-            </button>
-          </div>
-
-          {authTab === 'signup' && (
+          </form>
+        ) : (
+          <form
+            className="friends-auth-body"
+            onSubmit={(e) => {
+              e.preventDefault();
+              handleVerifyCode(code);
+            }}
+          >
+            <p className="friends-hint">
+              Type the 6-digit code sent to <strong>{email.trim().toLowerCase()}</strong>.
+            </p>
             <input
               type="text"
-              placeholder="Display Name"
-              autoComplete="name"
-              value={displayName}
-              onChange={(e) => setDisplayName(e.target.value)}
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              autoFocus
+              className="friends-otp-input"
+              placeholder="000000"
+              maxLength={6}
+              value={code}
+              onChange={(e) => {
+                const digits = e.target.value.replace(/\D/g, '').slice(0, 6);
+                setCode(digits);
+                if (digits.length === 6) {
+                  handleVerifyCode(digits);
+                }
+              }}
             />
-          )}
-          <input
-            type="email"
-            placeholder="Email address"
-            autoComplete="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-          />
-          <input
-            type="password"
-            placeholder="Password (min 6 chars)"
-            autoComplete={authTab === 'signup' ? 'new-password' : 'current-password'}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-
-          <button
-            type="submit"
-            className="primary friends-submit"
-            disabled={busy || !email.trim() || password.length < 6}
-          >
-            {busy ? 'Please wait…' : authTab === 'signup' ? 'Create Account' : 'Sign In'}
-          </button>
-
-          {snapshot.mode === 'supabase' && needsConfirmEmail && (
             <button
-              type="button"
-              className="friends-magic-btn"
-              disabled={busy || !email.trim()}
-              onClick={() =>
-                run(async () => {
-                  const res = await provider.resendConfirmation(email);
-                  return res.message;
-                })
-              }
+              type="submit"
+              className="primary friends-submit"
+              disabled={busy || code.length !== 6}
             >
-              Resend Confirmation Email
+              {busy ? 'Verifying…' : 'Verify & Sign In'}
             </button>
-          )}
-
-          {snapshot.mode === 'supabase' && (
-            <button
-              type="button"
-              className="friends-magic-btn"
-              disabled={busy || !email.trim()}
-              onClick={() =>
-                run(async () => {
-                  const res = await provider.sendMagicLink(email);
-                  return res.message;
-                })
-              }
-            >
-              Send Email Login Link
-            </button>
-          )}
-
-          {snapshot.mode === 'supabase' && (authTab === 'signin' || showResetLink) && (
-            <button
-              type="button"
-              className="friends-magic-btn"
-              disabled={busy || !email.trim()}
-              onClick={() =>
-                run(async () => {
-                  const res = await provider.sendPasswordReset(email);
-                  return res.message;
-                })
-              }
-            >
-              Reset / Set Password
-            </button>
-          )}
-        </form>
+            <div className="friends-otp-links">
+              <button
+                type="button"
+                className="friends-text-link"
+                onClick={() => {
+                  setStep('email');
+                  setCode('');
+                  setStatusMsg(null);
+                }}
+              >
+                Change email
+              </button>
+              <button
+                type="button"
+                className="friends-text-link"
+                disabled={busy || cooldown > 0}
+                onClick={() => {
+                  void run(async () => {
+                    const res = await provider.requestEmailCode(email);
+                    setCooldown(30);
+                    return res.message;
+                  });
+                }}
+              >
+                {cooldown > 0 ? `Resend in ${cooldown}s` : 'Resend code'}
+              </button>
+            </div>
+          </form>
+        )}
       </div>
     </div>
   );

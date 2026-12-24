@@ -1,5 +1,4 @@
 import type {
-  AuthFeedback,
   FriendEntry,
   GameInvite,
   SocialProvider,
@@ -11,7 +10,7 @@ interface StoredSession {
   access_token: string;
   refresh_token: string;
   expires_at: number; // unix seconds
-  user: { id: string; email?: string; user_metadata?: { display_name?: string } };
+  user: { id: string; email?: string; user_metadata?: { display_name?: string; onboarded?: boolean } };
 }
 
 const SESSION_KEY = 'norguard_supabase_session';
@@ -21,11 +20,6 @@ function pickColor(seed: string): string {
   let h = 0;
   for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) | 0;
   return AVATAR_PALETTE[Math.abs(h) % AVATAR_PALETTE.length]!;
-}
-
-function getAppRedirectUrl(): string {
-  if (typeof window === 'undefined') return '';
-  return `${window.location.origin}${window.location.pathname}`;
 }
 
 async function readJsonSafe(res: Response): Promise<Record<string, unknown>> {
@@ -44,8 +38,8 @@ function extractApiError(data: Record<string, unknown>, fallback: string): strin
 }
 
 /**
- * Zero-dependency, production-grade Supabase Auth + PostgREST client.
- * Scales seamlessly on Supabase's free tier (50,000 MAUs, Postgres + RLS).
+ * Clean passwordless Supabase Auth (6-digit email OTP) + PostgREST client.
+ * Zero passwords, zero broken email redirects, zero reset flows.
  */
 export function createSupabaseSocialProvider(supabaseUrl: string, anonKey: string): SocialProvider {
   const baseUrl = supabaseUrl.trim().replace(/\/+$/, '');
@@ -53,23 +47,21 @@ export function createSupabaseSocialProvider(supabaseUrl: string, anonKey: strin
   const notify = () => listeners.forEach((fn) => fn());
 
   let pollTimer: number | null = null;
-  let authFeedback: AuthFeedback | null = null;
   let cachedProfileName: string | null = null;
 
   const ensureConfigValid = () => {
     if (anonKey.trim().startsWith('sb_secret_')) {
-      throw new Error('Unsafe key configured: use the Supabase Publishable key (sb_publishable_...), never a secret key.');
+      throw new Error('Unsafe key configured: use the Supabase Publishable key (sb_publishable_...).');
     }
     if (baseUrl.includes('supabase.com/dashboard')) {
-      throw new Error('Invalid Supabase URL: use https://<project-ref>.supabase.co, not the dashboard URL.');
+      throw new Error('Invalid Supabase URL: use https://<project-ref>.supabase.co.');
     }
   };
 
   const readSession = (): StoredSession | null => {
     try {
       const raw = window.localStorage.getItem(SESSION_KEY);
-      if (!raw) return null;
-      return JSON.parse(raw) as StoredSession;
+      return raw ? (JSON.parse(raw) as StoredSession) : null;
     } catch {
       return null;
     }
@@ -105,125 +97,7 @@ export function createSupabaseSocialProvider(supabaseUrl: string, anonKey: strin
     return session;
   };
 
-  const cleanUrlKeepRoom = () => {
-    if (typeof window === 'undefined') return;
-    const url = new URL(window.location.href);
-    url.hash = '';
-    for (const k of ['token_hash', 'type', 'code', 'error', 'error_code', 'error_description']) {
-      url.searchParams.delete(k);
-    }
-    const qs = url.searchParams.toString();
-    window.history.replaceState({}, document.title, `${url.pathname}${qs ? `?${qs}` : ''}`);
-  };
-
-  /**
-   * Handles email confirmation / magic link returns across all Supabase flows:
-   * 1. Implicit hash (#access_token=...&refresh_token=...&type=signup|magiclink)
-   * 2. Error hash/query (#error=...&error_description=...)
-   * 3. Token hash verification (?token_hash=...&type=signup|email|magiclink)
-   */
-  const parseAuthRedirect = async (): Promise<void> => {
-    if (typeof window === 'undefined') return;
-
-    const hashStr = window.location.hash.startsWith('#') ? window.location.hash.slice(1) : '';
-    const hashParams = new URLSearchParams(hashStr);
-    const queryParams = new URLSearchParams(window.location.search);
-
-    const errDesc = hashParams.get('error_description') || queryParams.get('error_description');
-    const errCode = hashParams.get('error') || queryParams.get('error');
-    if (errDesc || errCode) {
-      authFeedback = {
-        kind: 'err',
-        text: decodeURIComponent((errDesc || errCode || 'Email link failed.').replace(/\+/g, ' ')),
-      };
-      cleanUrlKeepRoom();
-      notify();
-      return;
-    }
-
-    const accessToken = hashParams.get('access_token');
-    const refreshToken = hashParams.get('refresh_token');
-    const expiresIn = Number(hashParams.get('expires_in') ?? '3600');
-    const linkType = hashParams.get('type') || queryParams.get('type') || '';
-
-    if (accessToken && refreshToken) {
-      try {
-        const res = await fetch(`${baseUrl}/auth/v1/user`, {
-          headers: { apikey: anonKey, Authorization: `Bearer ${accessToken}` },
-        });
-        if (res.ok) {
-          const user = (await res.json()) as StoredSession['user'];
-          if (user?.id) {
-            saveAuthResponse({
-              access_token: accessToken,
-              refresh_token: refreshToken,
-              expires_in: expiresIn,
-              user,
-            });
-            authFeedback = {
-              kind: 'ok',
-              text:
-                linkType === 'signup'
-                  ? 'Email confirmed! You are signed in.'
-                  : linkType === 'recovery'
-                    ? 'Signed in! You can set a new password below.'
-                    : 'Signed in!',
-            };
-          }
-        } else {
-          authFeedback = { kind: 'err', text: 'Email link expired or invalid. Please sign in or request a new link.' };
-        }
-      } catch {
-        authFeedback = { kind: 'err', text: 'Could not complete email sign-in. Please try again.' };
-      }
-      cleanUrlKeepRoom();
-      notify();
-      return;
-    }
-
-    const pkceCode = queryParams.get('code');
-    if (pkceCode) {
-      authFeedback = {
-        kind: 'err',
-        text: 'This email link used PKCE flow. Please use Sign In or request a new Email Login Link.',
-      };
-      cleanUrlKeepRoom();
-      notify();
-      return;
-    }
-
-    const tokenHash = queryParams.get('token_hash');
-    if (tokenHash && linkType) {
-      try {
-        const res = await fetch(`${baseUrl}/auth/v1/verify`, {
-          method: 'POST',
-          headers: { apikey: anonKey, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ token_hash: tokenHash, type: linkType }),
-        });
-        const data = await readJsonSafe(res);
-        if (res.ok && saveAuthResponse(data as Parameters<typeof saveAuthResponse>[0])) {
-          authFeedback = {
-            kind: 'ok',
-            text: linkType === 'signup' ? 'Email confirmed! You are signed in.' : 'Signed in!',
-          };
-        } else {
-          authFeedback = {
-            kind: 'err',
-            text: extractApiError(data, 'Email link expired or invalid. Please request a new one.'),
-          };
-        }
-      } catch {
-        authFeedback = { kind: 'err', text: 'Could not verify email link. Please try again.' };
-      }
-      cleanUrlKeepRoom();
-      notify();
-    }
-  };
-
-  const pendingRedirectPromise: Promise<void> = parseAuthRedirect();
-
   const getValidSession = async (): Promise<StoredSession | null> => {
-    await pendingRedirectPromise;
     const s = readSession();
     if (!s) return null;
     if (s.expires_at > Math.floor(Date.now() / 1000)) return s;
@@ -299,14 +173,16 @@ export function createSupabaseSocialProvider(supabaseUrl: string, anonKey: strin
     const token = session.access_token;
     const uid = session.user.id;
 
-    // Fetch own profile (auto-create if trigger missed or was added after signup)
+    // Fetch own profile (auto-create if trigger didn't run)
     const meRows = await restFetch<Array<{ id: string; email: string; display_name: string; avatar_color?: string }>>(
       `profiles?id=eq.${encodeURIComponent(uid)}&select=id,email,display_name,avatar_color`,
       { method: 'GET', token },
     );
     let me: UserProfile;
+    let isFreshName = false;
     if (meRows[0]) {
       me = mapProfile(meRows[0]);
+      isFreshName = !session.user.user_metadata?.onboarded && !session.user.user_metadata?.display_name;
     } else {
       const email = (session.user.email ?? '').toLowerCase();
       const displayName = session.user.user_metadata?.display_name || email.split('@')[0] || 'Player';
@@ -319,10 +195,12 @@ export function createSupabaseSocialProvider(supabaseUrl: string, anonKey: strin
         },
       );
       me = mapProfile(created[0] ?? { id: uid, email, display_name: displayName });
+      isFreshName = !session.user.user_metadata?.display_name;
     }
+    if (isFreshName) me.needsNameSetup = true;
     cachedProfileName = me.displayName;
 
-    // Fetch friendships involving me
+    // Friendships involving me
     const fRows = await restFetch<Array<{
       id: string;
       requester_id: string;
@@ -336,9 +214,8 @@ export function createSupabaseSocialProvider(supabaseUrl: string, anonKey: strin
     const peerIds = [...new Set(fRows.map((r) => (r.requester_id === uid ? r.addressee_id : r.requester_id)))];
     const profileMap = new Map<string, UserProfile>();
     if (peerIds.length > 0) {
-      const inList = peerIds.join(',');
       const pRows = await restFetch<Array<{ id: string; email: string; display_name: string; avatar_color?: string }>>(
-        `profiles?id=in.(${inList})&select=id,email,display_name,avatar_color`,
+        `profiles?id=in.(${peerIds.join(',')})&select=id,email,display_name,avatar_color`,
         { method: 'GET', token },
       );
       pRows.forEach((row) => profileMap.set(row.id, mapProfile(row)));
@@ -363,7 +240,7 @@ export function createSupabaseSocialProvider(supabaseUrl: string, anonKey: strin
       else incomingRequests.push(entry);
     }
 
-    // Fetch active incoming & outgoing game invites
+    // Active incoming & outgoing game invites
     const nowIso = new Date().toISOString();
     const mapInvite = (r: {
       id: string;
@@ -405,142 +282,94 @@ export function createSupabaseSocialProvider(supabaseUrl: string, anonKey: strin
     };
   };
 
-  const signUpWithEmail = async (email: string, password: string, displayName: string) => {
+  const requestEmailCode = async (email: string) => {
     ensureConfigValid();
     const cleanEmail = email.trim().toLowerCase();
-    const redirectTo = getAppRedirectUrl();
-    const qs = redirectTo ? `?redirect_to=${encodeURIComponent(redirectTo)}` : '';
-    const res = await fetch(`${baseUrl}/auth/v1/signup${qs}`, {
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      throw new Error('Enter a valid email address.');
+    }
+    const res = await fetch(`${baseUrl}/auth/v1/otp`, {
       method: 'POST',
       headers: { apikey: anonKey, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         email: cleanEmail,
-        password,
-        email_redirect_to: redirectTo,
-        data: { display_name: displayName.trim() || cleanEmail.split('@')[0] },
+        create_user: true,
       }),
     });
     const data = await readJsonSafe(res);
-    if (!res.ok) throw new Error(extractApiError(data, 'Sign up failed.'));
-
-    // Supabase returns 200 with identities: [] if the email is already registered (anti-enumeration)
-    const userObj = data.user as { identities?: unknown[] } | undefined;
-    if (userObj && Array.isArray(userObj.identities) && userObj.identities.length === 0) {
-      throw new Error('An account with this email already exists. Try Sign In or Magic Link.');
-    }
-
-    const session = saveAuthResponse(data as Parameters<typeof saveAuthResponse>[0]);
-    notify();
-    if (!session) {
-      return {
-        needsEmailConfirm: true,
-        message: 'Account created! Click the link in your email to verify and sign straight in.',
-      };
-    }
-    return {};
-  };
-
-  const signInWithEmail = async (email: string, password: string) => {
-    ensureConfigValid();
-    const res = await fetch(`${baseUrl}/auth/v1/token?grant_type=password`, {
-      method: 'POST',
-      headers: { apikey: anonKey, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: email.trim().toLowerCase(), password }),
-    });
-    const data = await readJsonSafe(res);
     if (!res.ok) {
-      const code = typeof data.error_code === 'string' ? data.error_code : '';
-      const msg = extractApiError(data, 'Invalid email or password.');
-      if (code === 'email_not_confirmed' || msg.toLowerCase().includes('email not confirmed')) {
-        throw new Error('Email not confirmed yet. Tap Resend Confirmation Email or use Send Email Login Link.');
-      }
-      if (code === 'invalid_credentials' || msg.toLowerCase().includes('invalid login credentials')) {
-        throw new Error('Wrong email or password. If you joined via Email Login Link, use Send Email Login Link or Reset / Set Password.');
+      const msg = extractApiError(data, 'Could not send sign-in code.');
+      if (msg.toLowerCase().includes('rate') || res.status === 429) {
+        throw new Error('Please wait a minute before requesting another code.');
       }
       throw new Error(msg);
     }
-    saveAuthResponse(data as Parameters<typeof saveAuthResponse>[0]);
-    notify();
+    return { message: `Sent a 6-digit code to ${cleanEmail}` };
   };
 
-  const sendPasswordReset = async (email: string) => {
+  const verifyEmailCode = async (email: string, code: string) => {
     ensureConfigValid();
     const cleanEmail = email.trim().toLowerCase();
-    if (!cleanEmail || !cleanEmail.includes('@')) throw new Error('Enter your email address first.');
-    const redirectTo = getAppRedirectUrl();
-    const qs = redirectTo ? `?redirect_to=${encodeURIComponent(redirectTo)}` : '';
-    const res = await fetch(`${baseUrl}/auth/v1/recover${qs}`, {
-      method: 'POST',
-      headers: { apikey: anonKey, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: cleanEmail }),
-    });
-    const data = await readJsonSafe(res);
-    if (!res.ok) {
-      throw new Error(extractApiError(data, 'Could not send password reset email.'));
+    const cleanCode = code.replace(/\D/g, '').trim();
+    if (cleanCode.length !== 6) {
+      throw new Error('Enter the full 6-digit code.');
     }
-    return { message: 'Password reset link sent! Open it from your email to set a new password.' };
-  };
-
-  const updatePassword = async (newPassword: string) => {
-    const session = await getValidSession();
-    if (!session) throw new Error('Sign in first using your email link.');
-    if (newPassword.length < 6) throw new Error('Password must be at least 6 characters.');
-    const res = await fetch(`${baseUrl}/auth/v1/user`, {
-      method: 'PUT',
-      headers: {
-        apikey: anonKey,
-        Authorization: `Bearer ${session.access_token}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ password: newPassword }),
-    });
-    const data = await readJsonSafe(res);
-    if (!res.ok) {
-      throw new Error(extractApiError(data, 'Could not update password.'));
-    }
-    return { message: 'Password updated! You can sign in with it anytime.' };
-  };
-
-  const sendMagicLink = async (email: string) => {
-    ensureConfigValid();
-    const redirectTo = getAppRedirectUrl();
-    const qs = redirectTo ? `?redirect_to=${encodeURIComponent(redirectTo)}` : '';
-    const res = await fetch(`${baseUrl}/auth/v1/otp${qs}`, {
+    const res = await fetch(`${baseUrl}/auth/v1/verify`, {
       method: 'POST',
       headers: { apikey: anonKey, 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        email: email.trim().toLowerCase(),
-        create_user: true,
-        email_redirect_to: redirectTo,
-      }),
-    });
-    const data = await readJsonSafe(res);
-    if (!res.ok) {
-      throw new Error(extractApiError(data, 'Could not send login link.'));
-    }
-    return { message: 'Login link sent! Open your inbox to sign in.' };
-  };
-
-  const resendConfirmation = async (email: string) => {
-    ensureConfigValid();
-    const cleanEmail = email.trim().toLowerCase();
-    if (!cleanEmail) throw new Error('Enter your email address first.');
-    const redirectTo = getAppRedirectUrl();
-    const qs = redirectTo ? `?redirect_to=${encodeURIComponent(redirectTo)}` : '';
-    const res = await fetch(`${baseUrl}/auth/v1/resend${qs}`, {
-      method: 'POST',
-      headers: { apikey: anonKey, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        type: 'signup',
         email: cleanEmail,
-        options: { emailRedirectTo: redirectTo },
+        token: cleanCode,
+        type: 'email',
       }),
     });
     const data = await readJsonSafe(res);
     if (!res.ok) {
-      throw new Error(extractApiError(data, 'Could not resend confirmation email.'));
+      const msg = extractApiError(data, 'Invalid or expired code.');
+      if (msg.toLowerCase().includes('expired') || msg.toLowerCase().includes('invalid')) {
+        throw new Error('Invalid or expired code. Double-check the 6 digits or request a new one.');
+      }
+      throw new Error(msg);
     }
-    return { message: 'Confirmation email resent! Check your inbox and spam folder.' };
+    const session = saveAuthResponse(data as Parameters<typeof saveAuthResponse>[0]);
+    if (!session) throw new Error('Verification did not return a session. Please try again.');
+    const isNewUser = !session.user.user_metadata?.onboarded && !session.user.user_metadata?.display_name;
+    notify();
+    return { isNewUser };
+  };
+
+  const updateDisplayName = async (name: string) => {
+    const session = await getValidSession();
+    if (!session) throw new Error('Sign in first.');
+    const cleanName = name.trim().slice(0, 28);
+    if (!cleanName) throw new Error('Enter a Viking name.');
+
+    // Update profile table + auth user metadata so it stays synced everywhere
+    await Promise.all([
+      restFetch(`profiles?id=eq.${encodeURIComponent(session.user.id)}`, {
+        method: 'PATCH',
+        token: session.access_token,
+        body: JSON.stringify({ display_name: cleanName, last_seen_at: new Date().toISOString() }),
+      }),
+      fetch(`${baseUrl}/auth/v1/user`, {
+        method: 'PUT',
+        headers: {
+          apikey: anonKey,
+          Authorization: `Bearer ${session.access_token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ data: { display_name: cleanName, onboarded: true } }),
+      }),
+    ]);
+
+    session.user.user_metadata = {
+      ...session.user.user_metadata,
+      display_name: cleanName,
+      onboarded: true,
+    };
+    writeSession(session);
+    cachedProfileName = cleanName;
+    notify();
   };
 
   const signOut = async () => {
@@ -569,12 +398,11 @@ export function createSupabaseSocialProvider(supabaseUrl: string, anonKey: strin
       { method: 'GET', token: session.access_token },
     );
     if (!found[0]) {
-      throw new Error('No player found with that email yet. Ask them to sign up once!');
+      throw new Error('No player found with that email yet. Ask them to sign in once!');
     }
     const peerId = found[0].id;
     const uid = session.user.id;
 
-    // Check if any relationship already exists in either direction
     const existing = await restFetch<Array<{
       id: string;
       requester_id: string;
@@ -590,7 +418,6 @@ export function createSupabaseSocialProvider(supabaseUrl: string, anonKey: strin
       if (existing[0].requester_id === uid) {
         throw new Error('Friend request already sent (pending).');
       }
-      // They already sent us a request — accept it automatically!
       await restFetch(`friendships?id=eq.${encodeURIComponent(existing[0].id)}`, {
         method: 'PATCH',
         token: session.access_token,
@@ -647,7 +474,6 @@ export function createSupabaseSocialProvider(supabaseUrl: string, anonKey: strin
     const code = roomCode.trim().toUpperCase();
     const nowIso = new Date().toISOString();
 
-    // Avoid duplicate pending invites for the same room & friend
     const existing = await restFetch<Array<{ id: string }>>(
       `game_invites?sender_id=eq.${session.user.id}&recipient_id=eq.${recipientId}&room_code=eq.${encodeURIComponent(code)}&status=eq.pending&expires_at=gt.${encodeURIComponent(nowIso)}&select=id`,
       { method: 'GET', token: session.access_token },
@@ -688,15 +514,8 @@ export function createSupabaseSocialProvider(supabaseUrl: string, anonKey: strin
     notify();
   };
 
-  const consumeAuthFeedback = () => {
-    const fb = authFeedback;
-    authFeedback = null;
-    return fb;
-  };
-
   const subscribe = (onChange: () => void) => {
     listeners.add(onChange);
-    // Gentle 8-second polling (zero extra bundle size, free-tier friendly)
     if (pollTimer === null && typeof window !== 'undefined') {
       pollTimer = window.setInterval(() => {
         if (readSession() && document.visibilityState === 'visible') {
@@ -716,13 +535,9 @@ export function createSupabaseSocialProvider(supabaseUrl: string, anonKey: strin
   return {
     mode: 'supabase',
     getSnapshot,
-    consumeAuthFeedback,
-    signUpWithEmail,
-    signInWithEmail,
-    sendMagicLink,
-    resendConfirmation,
-    sendPasswordReset,
-    updatePassword,
+    requestEmailCode,
+    verifyEmailCode,
+    updateDisplayName,
     signOut,
     addFriendByEmail,
     respondFriendRequest,

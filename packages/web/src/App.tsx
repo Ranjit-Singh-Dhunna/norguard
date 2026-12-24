@@ -119,11 +119,6 @@ export function App() {
     try {
       const snap = await socialProvider.getSnapshot();
       setSocialSnap(snap);
-      const feedback = socialProvider.consumeAuthFeedback();
-      if (feedback) {
-        setSocialAuthNotice(feedback);
-        setShowFriends(true);
-      }
     } catch {
       // ignore transient network errors
     }
@@ -541,6 +536,7 @@ export function App() {
             provider={socialProvider}
             snapshot={socialSnap}
             activeRoomCode={onlineLobby?.code ?? null}
+            defaultDisplayName={onlineName}
             initialNotice={socialAuthNotice}
             onClearInitialNotice={() => setSocialAuthNotice(null)}
             onClose={() => setShowFriends(false)}

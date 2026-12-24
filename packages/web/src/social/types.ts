@@ -3,6 +3,7 @@ export interface UserProfile {
   email: string;
   displayName: string;
   avatarColor: string;
+  needsNameSetup?: boolean;
 }
 
 export interface FriendEntry {
@@ -40,17 +41,9 @@ export interface SocialSnapshot {
 export interface SocialProvider {
   readonly mode: 'supabase' | 'local';
   getSnapshot(): Promise<SocialSnapshot>;
-  consumeAuthFeedback(): AuthFeedback | null;
-  signUpWithEmail(
-    email: string,
-    password: string,
-    displayName: string,
-  ): Promise<{ message?: string; needsEmailConfirm?: boolean }>;
-  signInWithEmail(email: string, password: string): Promise<void>;
-  sendMagicLink(email: string): Promise<{ message: string }>;
-  resendConfirmation(email: string): Promise<{ message: string }>;
-  sendPasswordReset(email: string): Promise<{ message: string }>;
-  updatePassword(newPassword: string): Promise<{ message: string }>;
+  requestEmailCode(email: string): Promise<{ message: string }>;
+  verifyEmailCode(email: string, code: string): Promise<{ isNewUser: boolean }>;
+  updateDisplayName(name: string): Promise<void>;
   signOut(): Promise<void>;
   addFriendByEmail(email: string): Promise<{ message: string }>;
   respondFriendRequest(friendshipId: string, accept: boolean): Promise<void>;

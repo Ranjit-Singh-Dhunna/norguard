@@ -1,9 +1,5 @@
 import type { FriendEntry, GameInvite, SocialProvider, SocialSnapshot, UserProfile } from './types';
 
-interface LocalAccount extends UserProfile {
-  passwordHash: string;
-}
-
 interface LocalFriendship {
   id: string;
   requesterId: string;
@@ -12,14 +8,14 @@ interface LocalFriendship {
 }
 
 interface LocalDb {
-  accounts: LocalAccount[];
+  accounts: UserProfile[];
   friendships: LocalFriendship[];
   invites: GameInvite[];
 }
 
-const DB_KEY = 'norguard_local_social_db_v1';
-const SESSION_KEY = 'norguard_local_social_user_v1';
-const CHANNEL_NAME = 'norguard_local_social_bc';
+const DB_KEY = 'norguard_local_social_db_v2';
+const SESSION_KEY = 'norguard_local_social_user_v2';
+const CHANNEL_NAME = 'norguard_local_social_bc_v2';
 const AVATAR_PALETTE = ['#1c6e80', '#2a7a4f', '#b8770e', '#9c3642', '#4c5b8c', '#6b5344'];
 
 function pickColor(seed: string): string {
@@ -28,22 +24,13 @@ function pickColor(seed: string): string {
   return AVATAR_PALETTE[Math.abs(h) % AVATAR_PALETTE.length]!;
 }
 
-function simpleHash(pw: string): string {
-  let h = 2166136261;
-  for (let i = 0; i < pw.length; i++) {
-    h ^= pw.charCodeAt(i);
-    h = Math.imul(h, 16777619);
-  }
-  return `loc_${(h >>> 0).toString(16)}`;
-}
-
 function makeId(): string {
   return Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 }
 
 /**
- * Local preview fallback (used ONLY when VITE_SUPABASE_URL is not configured yet).
- * Syncs across browser tabs via BroadcastChannel + localStorage.
+ * Local preview fallback (used ONLY when VITE_SUPABASE_URL is not configured).
+ * Syncs across browser tabs via BroadcastChannel + localStorage with mock OTP 123456.
  */
 export function createLocalSocialProvider(): SocialProvider {
   const listeners = new Set<() => void>();
@@ -54,9 +41,7 @@ export function createLocalSocialProvider(): SocialProvider {
     if (broadcast) bc?.postMessage({ type: 'SYNC' });
   };
 
-  if (bc) {
-    bc.onmessage = () => notify(false);
-  }
+  if (bc) bc.onmessage = () => notify(false);
 
   const readDb = (): LocalDb => {
     try {
@@ -72,17 +57,7 @@ export function createLocalSocialProvider(): SocialProvider {
     window.localStorage.setItem(DB_KEY, JSON.stringify(db));
   };
 
-  const readUid = (): string | null => {
-    // sessionStorage is per-tab so 2 tabs can log in as 2 different friends
-    return window.sessionStorage.getItem(SESSION_KEY);
-  };
-
-  const toProfile = (a: LocalAccount): UserProfile => ({
-    id: a.id,
-    email: a.email,
-    displayName: a.displayName,
-    avatarColor: a.avatarColor,
-  });
+  const readUid = (): string | null => window.sessionStorage.getItem(SESSION_KEY);
 
   const getSnapshot = async (): Promise<SocialSnapshot> => {
     const db = readDb();
@@ -109,7 +84,7 @@ export function createLocalSocialProvider(): SocialProvider {
       if (!peer) continue;
       const entry: FriendEntry = {
         friendshipId: f.id,
-        user: toProfile(peer),
+        user: peer,
         status: f.status,
         direction: isOutgoing ? 'outgoing' : 'incoming',
       };
@@ -117,74 +92,57 @@ export function createLocalSocialProvider(): SocialProvider {
       else if (isOutgoing) outgoingRequests.push(entry);
       else incomingRequests.push(entry);
     }
-    const incomingInvites = db.invites.filter((i) => i.recipientId === me.id && i.status === 'pending');
-    const outgoingInvites = db.invites.filter((i) => i.senderId === me.id && i.status === 'pending');
     return {
       mode: 'local',
-      user: toProfile(me),
+      user: me,
       friends,
       incomingRequests,
       outgoingRequests,
-      incomingInvites,
-      outgoingInvites,
+      incomingInvites: db.invites.filter((i) => i.recipientId === me.id && i.status === 'pending'),
+      outgoingInvites: db.invites.filter((i) => i.senderId === me.id && i.status === 'pending'),
     };
   };
 
   return {
     mode: 'local',
     getSnapshot,
-    consumeAuthFeedback() {
-      return null;
-    },
-    async signUpWithEmail(email, password, displayName) {
+    async requestEmailCode(email) {
       const cleanEmail = email.trim().toLowerCase();
-      if (!cleanEmail.includes('@')) throw new Error('Enter a valid email address.');
-      if (password.length < 6) throw new Error('Password must be at least 6 characters.');
-      const db = readDb();
-      if (db.accounts.some((a) => a.email === cleanEmail)) {
-        throw new Error('An account with that email already exists. Switch to Sign In.');
-      }
-      const account: LocalAccount = {
-        id: makeId(),
-        email: cleanEmail,
-        displayName: displayName.trim() || cleanEmail.split('@')[0]!,
-        avatarColor: pickColor(cleanEmail),
-        passwordHash: simpleHash(password),
-      };
-      db.accounts.push(account);
-      writeDb(db);
-      window.sessionStorage.setItem(SESSION_KEY, account.id);
-      notify();
-      return {};
+      if (!cleanEmail || !cleanEmail.includes('@')) throw new Error('Enter a valid email address.');
+      return { message: 'Demo mode: enter 123456 to sign in.' };
     },
-    async signInWithEmail(email, password) {
+    async verifyEmailCode(email, code) {
       const cleanEmail = email.trim().toLowerCase();
+      if (code.replace(/\D/g, '') !== '123456') throw new Error('Demo mode code is 123456.');
       const db = readDb();
-      const acc = db.accounts.find((a) => a.email === cleanEmail);
-      if (!acc || acc.passwordHash !== simpleHash(password)) {
-        throw new Error('Invalid email or password.');
+      let acc = db.accounts.find((a) => a.email === cleanEmail);
+      let isNewUser = false;
+      if (!acc) {
+        acc = {
+          id: makeId(),
+          email: cleanEmail,
+          displayName: cleanEmail.split('@')[0]!,
+          avatarColor: pickColor(cleanEmail),
+          needsNameSetup: true,
+        };
+        db.accounts.push(acc);
+        writeDb(db);
+        isNewUser = true;
       }
       window.sessionStorage.setItem(SESSION_KEY, acc.id);
       notify();
+      return { isNewUser };
     },
-    async sendMagicLink() {
-      return { message: 'Email login links require Supabase configuration.' };
-    },
-    async resendConfirmation() {
-      return { message: 'Local preview accounts do not require email confirmation.' };
-    },
-    async sendPasswordReset() {
-      return { message: 'Password resets require Supabase configuration.' };
-    },
-    async updatePassword(newPassword) {
+    async updateDisplayName(name) {
+      const cleanName = name.trim().slice(0, 28);
+      if (!cleanName) throw new Error('Enter a Viking name.');
       const db = readDb();
-      const uid = readUid();
-      const acc = db.accounts.find((a) => a.id === uid);
+      const acc = db.accounts.find((a) => a.id === readUid());
       if (!acc) throw new Error('Sign in first.');
-      if (newPassword.length < 6) throw new Error('Password must be at least 6 characters.');
-      acc.passwordHash = simpleHash(newPassword);
+      acc.displayName = cleanName;
+      acc.needsNameSetup = false;
       writeDb(db);
-      return { message: 'Password updated!' };
+      notify();
     },
     async signOut() {
       window.sessionStorage.removeItem(SESSION_KEY);
@@ -192,16 +150,13 @@ export function createLocalSocialProvider(): SocialProvider {
     },
     async addFriendByEmail(email) {
       const db = readDb();
-      const uid = readUid();
-      const me = db.accounts.find((a) => a.id === uid);
+      const me = db.accounts.find((a) => a.id === readUid());
       if (!me) throw new Error('Sign in first.');
       const cleanEmail = email.trim().toLowerCase();
       if (!cleanEmail || !cleanEmail.includes('@')) throw new Error('Enter a valid email address.');
       if (cleanEmail === me.email) throw new Error('You cannot add yourself.');
       const target = db.accounts.find((a) => a.email === cleanEmail);
-      if (!target) {
-        throw new Error('No account found with that email yet. Ask them to sign up once!');
-      }
+      if (!target) throw new Error('No player found with that email yet. Ask them to sign in once!');
       const existing = db.friendships.find(
         (f) =>
           (f.requesterId === me.id && f.addresseeId === target.id) ||
@@ -242,8 +197,7 @@ export function createLocalSocialProvider(): SocialProvider {
     },
     async sendGameInvite(recipientId, roomCode) {
       const db = readDb();
-      const uid = readUid();
-      const me = db.accounts.find((a) => a.id === uid);
+      const me = db.accounts.find((a) => a.id === readUid());
       if (!me) throw new Error('Sign in first.');
       const code = roomCode.trim().toUpperCase();
       if (db.invites.some((i) => i.senderId === me.id && i.recipientId === recipientId && i.roomCode === code && i.status === 'pending')) {
