@@ -1410,6 +1410,135 @@ body {
 }
 .ng-food-step-btn:hover:not(:disabled) { background: linear-gradient(180deg, #f5ecdc 0%, #e4d8c0 100%); }
 .ng-food-step-btn:disabled { opacity: 0.4; cursor: default; }
+
+/* Game-style Matte Driftwood Greige Audio Settings Popover (Landing + In-Game) */
+.ng-audio-wrap { position: relative; display: inline-flex; align-items: center; }
+.ng-audio-trigger-landing { display: inline-flex; align-items: center; gap: 6px; }
+.hud-icon-btn.is-muted, .landing-pill-btn.is-muted { opacity: 0.72; }
+.ng-audio-pop {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: 248px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgba(235, 228, 214, 0.97);
+  border: 1px solid rgba(54, 42, 28, 0.3);
+  box-shadow: 0 12px 30px rgba(18, 26, 32, 0.28);
+  backdrop-filter: blur(8px);
+  color: #2c2115;
+  z-index: 120;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  text-align: left;
+}
+.ng-audio-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 6px;
+  border-bottom: 1px solid rgba(54, 42, 28, 0.14);
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.ng-audio-mute-btn {
+  padding: 3px 9px;
+  font-size: 11px;
+  font-weight: 700;
+  border-radius: 6px;
+  border: 1px solid rgba(54, 42, 28, 0.28);
+  background: #dfd5c2;
+  color: #2c2115;
+  cursor: pointer;
+}
+.ng-audio-mute-btn:hover { background: #e8decb; }
+.ng-audio-mute-btn.muted { background: #cfa39a; border-color: #9e4b3d; color: #3a120b; }
+.ng-audio-group { display: flex; flex-direction: column; gap: 4px; }
+.ng-audio-label-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ng-audio-name { font-size: 11.5px; font-weight: 700; color: #4c3b28; }
+.ng-audio-pct { font-size: 11px; font-weight: 800; color: #6e5940; font-variant-numeric: tabular-nums; }
+.ng-audio-chip-mute {
+  padding: 1px 6px 1px 2px;
+  border-radius: 5px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #3a2c1d;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.ng-audio-chip-mute:hover { background: rgba(54, 42, 28, 0.08); }
+.ng-audio-chip-mute.muted { color: #8c3f34; opacity: 0.78; text-decoration: line-through; }
+
+/* Custom matte slider so 0% hits exact left edge and 100% hits exact right edge! */
+.ng-audio-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  background: linear-gradient(
+    to right,
+    #8c5f2f 0%,
+    #8c5f2f var(--pct, 50%),
+    rgba(54, 42, 28, 0.18) var(--pct, 50%),
+    rgba(54, 42, 28, 0.18) 100%
+  );
+  border: 1px solid rgba(54, 42, 28, 0.22);
+  outline: none;
+  cursor: pointer;
+  margin: 2px 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+.ng-audio-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #8c5f2f;
+  border: 2px solid #f4ece0;
+  box-shadow: 0 1px 4px rgba(24, 18, 12, 0.35);
+  cursor: pointer;
+}
+.ng-audio-slider::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #8c5f2f;
+  border: 2px solid #f4ece0;
+  box-shadow: 0 1px 4px rgba(24, 18, 12, 0.35);
+  cursor: pointer;
+}
+.ng-audio-trigger-hud { padding: 0 10px; }
+.ng-audio-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(54, 42, 28, 0.14);
+}
+.ng-audio-foot-btn {
+  flex: 1;
+  padding: 5px 8px;
+  font-size: 11.5px;
+  font-weight: 700;
+  border-radius: 7px;
+  border: 1px solid rgba(54, 42, 28, 0.28);
+  background: #e8decb;
+  color: #2c2115;
+  cursor: pointer;
+}
+.ng-audio-foot-btn:hover { background: #f2ead8; }
+.ng-audio-foot-btn.subtle { background: transparent; flex: 0 0 auto; padding: 5px 12px; color: #5f4b34; }
 .ng-range { flex: 1; accent-color: var(--honey-deep); cursor: pointer; }
 .ng-food-value {
   display: inline-flex;

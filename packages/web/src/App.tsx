@@ -24,6 +24,9 @@ import { LandingBackdrop3D } from './LandingBackdrop3D';
 import { NordicCard } from './NordicCard';
 import { YearSummaryModal, type CreatureReplayState } from './YearSummaryModal';
 import { getModelSprite } from './modelSprites';
+import { AudioToggle } from './audio/AudioToggle';
+import { soundManager } from './audio/soundManager';
+import { useGameAudio } from './audio/useGameAudio';
 import { getSocialProvider, type AuthFeedback, type SocialSnapshot } from './social';
 
 const ModelViewer3D = lazy(() => import('./ModelViewer3D'));
@@ -198,11 +201,18 @@ export function App() {
   };
 
   const showError = (msg: string) => {
+    soundManager.play('error', { volume: 0.75 });
     setErrorMsg(msg);
     setTimeout(() => setErrorMsg((cur) => (cur === msg ? null : cur)), 4000);
   };
 
   const view: ProjectedGameState | null = onlineView;
+  const audioSummaryOpen = Boolean(
+    view?.lastYearSummary &&
+      view.lastYearSummary.year > dismissedSummaryYear &&
+      view.phase !== 'game_over',
+  );
+  useGameAudio(view, audioSummaryOpen, summaryStepIdx);
 
   // Auto-open Development Market draft when it's your turn with NO playable cards!
   useEffect(() => {
@@ -270,6 +280,14 @@ export function App() {
       return;
     }
     const { playerId: _ignored, ...rest } = cmd;
+    // Tactile immediate tabletop audio feedback for player actions
+    soundManager.unlock();
+    if (cmd.type === 'PLAY_CARD') soundManager.play('card_play');
+    else if (cmd.type === 'RECRUIT' || cmd.type === 'SETUP_PLACE_UNITS' || cmd.type === 'RESPAWN_UNITS') soundManager.play('recruit');
+    else if (cmd.type === 'MOVE' || cmd.type === 'CHOOSE_RETREAT') soundManager.play('move');
+    else if (cmd.type === 'DRAFT_CARD') soundManager.play('card_pick');
+    else if (cmd.type === 'STONE_REPLACE' || cmd.type === 'STONE_CULL' || cmd.type === 'STONE_UPGRADE') soundManager.play('stone');
+    else if (cmd.type === 'PASS' || cmd.type === 'COMBAT_FOOD' || cmd.type === 'SKIP_ACTION') soundManager.play('click');
     wsRef.current?.send(JSON.stringify({ type: 'COMMAND', command: rest }));
   };
 
@@ -484,8 +502,16 @@ export function App() {
           youId: onlinePlayerId,
           currentPlayerName: curPl.name,
           nextPlayerName: nextPl?.name ?? null,
-          onPick: (deckIndex) => wsRef.current?.send(JSON.stringify({ type: 'PICK_CLAN', deckIndex })),
-          onNext: () => wsRef.current?.send(JSON.stringify({ type: 'DRAFT_DONE' })),
+          onPick: (deckIndex) => {
+            soundManager.unlock();
+            soundManager.play('clan_pick');
+            wsRef.current?.send(JSON.stringify({ type: 'PICK_CLAN', deckIndex }));
+          },
+          onNext: () => {
+            soundManager.unlock();
+            soundManager.play('click');
+            wsRef.current?.send(JSON.stringify({ type: 'DRAFT_DONE' }));
+          },
         }}
       />
     );
@@ -546,7 +572,7 @@ export function App() {
           />
         )}
 
-        {/* Top-right landing bar: i Guide button (left) + Friends button (right) */}
+        {/* Top-right landing bar: Guide · Audio · Friends */}
         <div className="landing-top-right">
           <button
             className="landing-pill-btn guide-i-btn"
@@ -555,6 +581,7 @@ export function App() {
           >
             i
           </button>
+          <AudioToggle variant="landing" />
           <button
             className={`landing-pill-btn ${showFriends ? 'active' : ''}`}
             onClick={() => setShowFriends((v) => !v)}
@@ -1147,6 +1174,7 @@ export function App() {
             <button className="hud-icon-btn guide-i-btn" onClick={() => setShowGuide(true)} title="Game Guide & Rules">
               i
             </button>
+            <AudioToggle />
             <button className="hud-icon-btn" onClick={toggleFullscreen} title="Toggle Fullscreen">
               ⛶
             </button>
