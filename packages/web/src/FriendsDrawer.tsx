@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { soundManager } from './audio/soundManager';
 import type { AuthFeedback, SocialProvider, SocialSnapshot } from './social';
 
 interface FriendsDrawerProps {
@@ -202,6 +203,8 @@ export function FriendsDrawer({
                 if (busy || !friendEmail.trim()) return;
                 void run(async () => {
                   const res = await provider.addFriendByEmail(friendEmail);
+                  soundManager.unlock();
+                  soundManager.play('social_send');
                   setFriendEmail('');
                   return res.message;
                 });

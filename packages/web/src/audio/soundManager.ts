@@ -6,6 +6,8 @@ export type SfxId =
   | 'card_draw'
   | 'card_pick'
   | 'clan_pick'
+  | 'social_send'
+  | 'social_receive'
   | 'tile_place'
   | 'build'
   | 'recruit'

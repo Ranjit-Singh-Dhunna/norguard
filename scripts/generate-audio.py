@@ -617,6 +617,35 @@ def sfx_card_pick():
     save_mp3("sfx_card_pick", norm(convolve_stereo(mix, ROOM_IR, 0.28), 0.72), "96k")
 
 
+def sfx_social_send():
+    """Warm parchment seal tap + gentle rising fifth chime when sending a friend request or invite."""
+    dur = 0.58
+    n = int(SR * dur)
+    mix = np.zeros((n, 2))
+    seal = lowpass(RNG.standard_normal(int(SR * 0.06)), 680.0, 2) * env_ad(int(SR * 0.06), 0.003, 0.015) * 0.35
+    mix_at(mix, seal, 0.0, 0.72)
+    mix_at(mix, pluck_lyre(midi_hz(62), 0.42, 0.58, damping=0.9968), 0.02, 0.36, -0.14)
+    mix_at(mix, pluck_lyre(midi_hz(69), 0.48, 0.64, damping=0.9970), 0.11, 0.40, 0.14)
+    save_mp3("sfx_social_send", norm(convolve_stereo(mix, ROOM_IR, 0.30), 0.76), "96k")
+
+
+def sfx_social_receive():
+    """Friendly double Nordic raven-bell chime when a friend request or game invite arrives."""
+    dur = 0.95
+    n = int(SR * dur)
+    mix = np.zeros((n, 2))
+    for i, (ts, m, pan, g) in enumerate(((0.00, 69, -0.18, 0.36), (0.13, 74, 0.18, 0.42), (0.28, 81, 0.0, 0.32))):
+        bn = int(SR * 0.62)
+        bt = np.arange(bn) / SR
+        bell = (
+            np.sin(2 * math.pi * midi_hz(m) * bt) * 0.75
+            + np.sin(2 * math.pi * midi_hz(m + 12) * bt) * 0.25
+        ) * env_ad(bn, 0.005, 0.28)
+        mix_at(mix, bell, ts, g, pan)
+        mix_at(mix, pluck_lyre(midi_hz(m - 12), 0.55, 0.62, damping=0.9972), ts, g * 0.65, -pan)
+    save_mp3("sfx_social_receive", norm(convolve_stereo(mix, HALL_IR, 0.38), 0.78), "96k")
+
+
 def sfx_error():
     save_mp3("sfx_error", norm(convolve_stereo(wood_tap(160.0, 0.20), ROOM_IR, 0.18), 0.62), "96k")
 
@@ -627,6 +656,7 @@ if __name__ == "__main__":
     build_music_winter()
     for fn in (
         sfx_click, sfx_card_play, sfx_card_draw, sfx_card_pick, sfx_clan_pick,
+        sfx_social_send, sfx_social_receive,
         sfx_tile_place, sfx_build, sfx_recruit, sfx_move, sfx_territory_close,
         sfx_harvest, sfx_winter, sfx_creature_move, sfx_battle_start,
         sfx_dice_roll, sfx_clash, sfx_victory, sfx_defeat, sfx_stone, sfx_error,

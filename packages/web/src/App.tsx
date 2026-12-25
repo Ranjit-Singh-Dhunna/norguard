@@ -117,6 +117,10 @@ export function App() {
   });
   const pendingInviteCodeRef = useRef<string | null>(null);
   const pendingInviteRecipientRef = useRef<{ id: string; name: string } | null>(null);
+  const seenSocialRef = useRef<{ userId: string | null; ids: Set<string> }>({
+    userId: null,
+    ids: new Set(),
+  });
 
   const refreshSocial = async () => {
     try {
@@ -138,6 +142,34 @@ export function App() {
       void refreshSocial();
     });
   }, [socialProvider]);
+
+  // Chime when a brand-new incoming friend request or game invite arrives (skip initial load/sign-in).
+  useEffect(() => {
+    const userId = socialSnap.user?.id ?? null;
+    if (!userId) {
+      seenSocialRef.current = { userId: null, ids: new Set() };
+      return;
+    }
+    const nextIds = new Set<string>();
+    for (const req of socialSnap.incomingRequests) nextIds.add(`req:${req.friendshipId}`);
+    for (const inv of socialSnap.incomingInvites) nextIds.add(`inv:${inv.id}`);
+
+    if (seenSocialRef.current.userId !== userId) {
+      seenSocialRef.current = { userId, ids: nextIds };
+      return;
+    }
+    let hasNew = false;
+    for (const id of nextIds) {
+      if (!seenSocialRef.current.ids.has(id)) {
+        hasNew = true;
+        break;
+      }
+    }
+    seenSocialRef.current.ids = nextIds;
+    if (hasNew) {
+      soundManager.play('social_receive');
+    }
+  }, [socialSnap]);
 
   const [onlineLobby, setOnlineLobby] = useState<OnlineLobby | null>(null);
   const [onlineView, setOnlineView] = useState<ProjectedGameState | null>(null);
@@ -348,6 +380,8 @@ export function App() {
           void socialProvider
             .sendGameInvite(target.id, msg.code)
             .then(() => {
+              soundManager.unlock();
+              soundManager.play('social_send');
               setSocialAuthNotice({ kind: 'ok', text: `Invited ${target.name} to Room ${msg.code}!` });
               return refreshSocial();
             })
@@ -520,6 +554,8 @@ export function App() {
   const handleInviteFriend = async (recipientId: string, friendName: string): Promise<string> => {
     if (onlineLobby?.code) {
       await socialProvider.sendGameInvite(recipientId, onlineLobby.code);
+      soundManager.unlock();
+      soundManager.play('social_send');
       return `Invited ${friendName} to Room ${onlineLobby.code}!`;
     }
     // Not in a room yet: auto-create one and dispatch invite as soon as JOINED arrives
