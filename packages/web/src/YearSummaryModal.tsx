@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import type { CreatureMoveEvent, YearSummary } from '@norguard/shared';
 import { CLANS, CREATURES } from '@norguard/engine';
-import { FameIcon, FoodIcon, SkullIcon, StoneIcon, WoodIcon } from './Icons';
+import { FameIcon, FoodIcon, SkullIcon, StoneIcon, SwordsIcon, WoodIcon } from './Icons';
 
 export interface CreatureReplayState {
   events: CreatureMoveEvent[];
@@ -107,6 +107,7 @@ export function YearSummaryModal({
           const hasAnyGain =
             row.harvestFood > 0 || row.harvestWood > 0 || row.harvestLore > 0 || row.harvestFame > 0;
           const isFreeUpkeep = !row.tookUnrest && row.paidFood === 0 && row.paidWood === 0;
+          const bearSavedWinter = Boolean(row.clanAbilityNote?.includes('Bear') && row.unitsAtWinter >= 4);
           const clanColor = CLANS[row.clanId].color;
 
           return (
@@ -146,23 +147,24 @@ export function YearSummaryModal({
                   <div className="ys-values">
                     {row.tookUnrest ? (
                       <span className="ys-val-danger">
-                        <SkullIcon size={13} color="#a61e29" /> Couldn&apos;t feed {row.unitsAtWinter} warriors · Unrest (−5 <FameIcon size={12} />)
+                        <SkullIcon size={13} color="#a61e29" /> Couldn&apos;t feed {row.unitsAtWinter} <SwordsIcon size={13} color="#a61e29" /> · Unrest (−5 <FameIcon size={12} />)
                       </span>
                     ) : isFreeUpkeep ? (
                       <span className="ys-text-ok">
-                        {row.unitsAtWinter} {row.unitsAtWinter === 1 ? 'warrior' : 'warriors'} · No upkeep
+                        <span className="ys-inline">{row.unitsAtWinter} <SwordsIcon size={13} /></span> · {bearSavedWinter ? <span className="ys-inline">Bear saved 1 <FoodIcon size={12} /> → 0 upkeep</span> : 'No upkeep'}
                       </span>
                     ) : (
                       <span className="ys-text-plain">
-                        Paid{' '}
+                        <span>Paid</span>
                         {row.paidFood > 0 && (
-                          <span className="ys-inline"><FoodIcon size={13} /> {row.paidFood}</span>
+                          <span className="ys-inline"><FoodIcon size={14} /> {row.paidFood}</span>
                         )}
-                        {row.paidFood > 0 && row.paidWood > 0 && ' & '}
+                        {row.paidFood > 0 && row.paidWood > 0 && <span>&amp;</span>}
                         {row.paidWood > 0 && (
-                          <span className="ys-inline"><WoodIcon size={13} /> {row.paidWood}</span>
-                        )}{' '}
-                        for {row.unitsAtWinter} {row.unitsAtWinter === 1 ? 'warrior' : 'warriors'}
+                          <span className="ys-inline"><WoodIcon size={14} /> {row.paidWood}</span>
+                        )}
+                        <span>for</span>
+                        <span className="ys-inline">{row.unitsAtWinter} <SwordsIcon size={13} /></span>
                       </span>
                     )}
                   </div>

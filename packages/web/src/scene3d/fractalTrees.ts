@@ -1,10 +1,5 @@
 import * as THREE from 'three';
-import {
-  getAlphaMaskedGrassTuftTexture,
-  getAlphaMaskedLeafCardTexture,
-  getAlphaMaskedSpruceBoughTexture,
-  getProceduralBarkMaps,
-} from './proceduralMaterials';
+import { getProceduralBarkMaps } from './proceduralMaterials';
 
 function seeded(n: number): number {
   const x = Math.sin(n * 127.1 + 311.7) * 43758.5453123;
@@ -13,13 +8,11 @@ function seeded(n: number): number {
 
 let sharedBarkMat: THREE.MeshStandardMaterial | null = null;
 let sharedBirchMat: THREE.MeshStandardMaterial | null = null;
-let sharedBoughMat: THREE.MeshStandardMaterial | null = null;
-let sharedBoughLightMat: THREE.MeshStandardMaterial | null = null;
-let sharedBoughSnowMat: THREE.MeshStandardMaterial | null = null;
-let sharedLeafMat: THREE.MeshStandardMaterial | null = null;
-let sharedGrassMat: THREE.MeshStandardMaterial | null = null;
-let sharedBoughGeo: THREE.PlaneGeometry | null = null;
-let sharedGrassGeo: THREE.PlaneGeometry | null = null;
+let sharedPineMats: THREE.MeshStandardMaterial[] | null = null;
+let sharedSnowMat: THREE.MeshStandardMaterial | null = null;
+let sharedLeafMats: THREE.MeshStandardMaterial[] | null = null;
+let sharedGrassBladeMat: THREE.MeshStandardMaterial | null = null;
+let sharedGrassBladeGeo: THREE.BufferGeometry | null = null;
 
 function getBarkMat() {
   if (!sharedBarkMat) {
@@ -27,9 +20,10 @@ function getBarkMat() {
     sharedBarkMat = new THREE.MeshStandardMaterial({
       map: maps.map,
       bumpMap: maps.bumpMap,
-      bumpScale: 0.035,
+      bumpScale: 0.04,
       roughness: 0.92,
       metalness: 0.02,
+      flatShading: true,
     });
   }
   return sharedBarkMat;
@@ -39,153 +33,203 @@ function getBirchMat() {
   if (!sharedBirchMat) {
     const maps = getProceduralBarkMaps();
     sharedBirchMat = new THREE.MeshStandardMaterial({
-      color: 0xe6e0d4,
+      color: 0xe6e0d2,
       bumpMap: maps.bumpMap,
       bumpScale: 0.025,
       roughness: 0.88,
+      flatShading: true,
     });
   }
   return sharedBirchMat;
 }
 
-function getBoughMats() {
-  if (!sharedBoughMat) {
-    const tex = getAlphaMaskedSpruceBoughTexture();
-    sharedBoughMat = new THREE.MeshStandardMaterial({
-      map: tex,
-      alphaTest: 0.42,
-      side: THREE.DoubleSide,
-      roughness: 0.84,
-      metalness: 0.0,
-      color: 0xd9e8d2,
-    });
-    sharedBoughLightMat = new THREE.MeshStandardMaterial({
-      map: tex,
-      alphaTest: 0.42,
-      side: THREE.DoubleSide,
-      roughness: 0.82,
-      metalness: 0.0,
-      color: 0xeef5d8,
-    });
-    sharedBoughSnowMat = new THREE.MeshStandardMaterial({
-      map: tex,
-      alphaTest: 0.42,
-      side: THREE.DoubleSide,
-      roughness: 0.78,
-      metalness: 0.0,
-      color: 0xe6f2f7,
-    });
+function getPineMats() {
+  if (!sharedPineMats) {
+    sharedPineMats = [
+      new THREE.MeshStandardMaterial({ color: 0x1f4930, roughness: 0.88, flatShading: true }),
+      new THREE.MeshStandardMaterial({ color: 0x2c613b, roughness: 0.86, flatShading: true }),
+      new THREE.MeshStandardMaterial({ color: 0x3f7c46, roughness: 0.84, flatShading: true }),
+    ];
+    sharedSnowMat = new THREE.MeshStandardMaterial({ color: 0xe4eff5, roughness: 0.82, flatShading: true });
   }
-  return { dark: sharedBoughMat, light: sharedBoughLightMat!, snow: sharedBoughSnowMat! };
+  return { greens: sharedPineMats, snow: sharedSnowMat! };
 }
 
-function getCurvedBoughGeo() {
-  if (!sharedBoughGeo) {
-    // Gently arched frond card so spruce branches droop gracefully under Nordic gravity
-    const geo = new THREE.PlaneGeometry(0.66, 0.76, 2, 3);
-    geo.translate(0, 0.38, 0);
-    const pos = geo.attributes.position!;
-    for (let i = 0; i < pos.count; i++) {
-      const y = pos.getY(i) / 0.76;
-      const x = pos.getX(i);
-      pos.setZ(i, -y * y * 0.14 - Math.abs(x) * 0.08);
-    }
-    geo.computeVertexNormals();
-    sharedBoughGeo = geo;
+function getLeafMats() {
+  if (!sharedLeafMats) {
+    sharedLeafMats = [
+      new THREE.MeshStandardMaterial({ color: 0x5c9438, roughness: 0.84, flatShading: true }),
+      new THREE.MeshStandardMaterial({ color: 0x76b044, roughness: 0.82, flatShading: true }),
+      new THREE.MeshStandardMaterial({ color: 0x98c44f, roughness: 0.8, flatShading: true }),
+    ];
   }
-  return sharedBoughGeo;
+  return sharedLeafMats;
 }
 
 /**
- * Recursive Fractal Nordic Spruce Tree:
- * - Curved tapering bark-mapped trunk
- * - Multi-tier radial fractal branch whorls (parent branch + angled child twig forks!)
- * - Crisp alpha-masked spruce needle fronds casting lacy dappled shadows!
+ * Builds a single organic sculpted conifer bough whorl (notched drooping serrated star ring —
+ * looks stunning like Dorfromantik / Bad North from EVERY 360° camera angle, zero flat cards!).
+ */
+function buildSculptedBoughTier(
+  outerR: number,
+  height: number,
+  lobes: number,
+  seed: number,
+): THREE.BufferGeometry {
+  const segR = lobes * 2;
+  const geo = new THREE.ConeGeometry(outerR, height, segR, 2, false);
+  const pos = geo.attributes.position!;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    const rad = Math.hypot(x, z);
+    if (rad > 0.01) {
+      const idxAngle = Math.atan2(z, x);
+      const isTip = Math.round(((idxAngle + Math.PI) / (Math.PI * 2)) * segR) % 2 === 0;
+      const uY = (y + height / 2) / height; // 0 = rim, 1 = apex
+      const notch = isTip ? 1.06 + seeded(seed + i * 3.1) * 0.16 : 0.72 + seeded(seed + i * 5.7) * 0.14;
+      const droop = isTip && uY < 0.25 ? -height * 0.18 : 0;
+      pos.setXYZ(i, x * notch, y + droop + (seeded(seed + i * 7.3) - 0.5) * height * 0.08, z * notch);
+    }
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Sculpted Volumetric Fractal Nordic Spruce Tree:
+ * - Flared gnarled roots & curved bark-mapped trunk
+ * - 5 staggered rotated sculpted conifer bough tiers with notched drooping silhouettes
+ * - Subtle branch wood visible underneath & optional crisp snow caps on upper whorls!
  */
 export function buildFractalPine(seed: number, scale = 1.0, snowDusted = false): THREE.Group {
   const g = new THREE.Group();
   const barkMat = getBarkMat();
-  const { dark, light, snow } = getBoughMats();
-  const boughGeo = getCurvedBoughGeo();
+  const { greens, snow } = getPineMats();
 
-  const trunkH = 1.65 + seeded(seed * 3.1) * 0.45;
+  const trunkH = 1.15 + seeded(seed * 3.1) * 0.22;
   const trunk = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.032, 0.095, trunkH, 7, 3),
+    new THREE.CylinderGeometry(0.055, 0.13, trunkH, 7, 3),
     barkMat,
   );
-  // Subtle organic curve in upper trunk
   const tPos = trunk.geometry.attributes.position!;
-  const leanX = (seeded(seed * 5.7) - 0.5) * 0.09;
-  const leanZ = (seeded(seed * 8.3) - 0.5) * 0.09;
+  const leanX = (seeded(seed * 5.7) - 0.5) * 0.07;
+  const leanZ = (seeded(seed * 8.3) - 0.5) * 0.07;
   for (let i = 0; i < tPos.count; i++) {
     const u = (tPos.getY(i) + trunkH / 2) / trunkH;
     tPos.setX(i, tPos.getX(i) + leanX * u * u);
     tPos.setZ(i, tPos.getZ(i) + leanZ * u * u);
   }
   trunk.geometry.computeVertexNormals();
-  trunk.position.y = trunkH / 2;
+  trunk.position.y = trunkH * 0.5;
   trunk.castShadow = true;
   trunk.receiveShadow = true;
   g.add(trunk);
 
-  // Recursive fractal branch whorls from lower canopy to apex
-  const tiers = 4;
-  for (let tier = 0; tier < tiers; tier++) {
-    const u = 0.24 + (tier / (tiers - 1)) * 0.68; // vertical fraction along trunk
-    const y = trunkH * u;
-    const bx = leanX * u * u;
-    const bz = leanZ * u * u;
-    const branches = tier === tiers - 1 ? 4 : 5 + (tier % 2);
-    const tierScale = (1.12 - tier * 0.22) * (0.9 + seeded(seed + tier * 11) * 0.22);
-
-    for (let b = 0; b < branches; b++) {
-      const ang = (b / branches) * Math.PI * 2 + tier * 0.65 + (seeded(seed + tier * 17 + b * 7) - 0.5) * 0.32;
-      const limbLen = 0.36 * tierScale;
-
-      // Primary wooden limb
-      const pivot = new THREE.Group();
-      pivot.position.set(bx, y, bz);
-      pivot.rotation.y = ang;
-      pivot.rotation.z = -(0.88 + tier * 0.08 + seeded(seed + b * 19 + tier) * 0.14);
-
-      if (tier < 2) {
-        const limb = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.012, 0.024, limbLen, 5),
-          barkMat,
-        );
-        limb.position.y = limbLen * 0.5;
-        pivot.add(limb);
-      }
-
-      // Alpha-masked conifer bough frond sitting on the fractal branch
-      const mat = snowDusted && tier >= 2 ? snow : tier >= 2 || b % 2 === 0 ? light : dark;
-      const card = new THREE.Mesh(boughGeo, mat);
-      card.scale.set(tierScale * 1.15, tierScale * 1.05, tierScale);
-      card.rotation.x = Math.PI * 0.06;
-      card.castShadow = true;
-      card.receiveShadow = true;
-      pivot.add(card);
-
-      // Crossed vertical-ish sub-frond for volumetric 3D depth from EVERY camera angle!
-      const crossCard = new THREE.Mesh(boughGeo, mat);
-      crossCard.scale.set(tierScale * 0.85, tierScale * 0.9, tierScale);
-      crossCard.rotation.y = Math.PI * 0.5;
-      crossCard.rotation.x = -0.22;
-      crossCard.castShadow = true;
-      pivot.add(crossCard);
-
-      g.add(pivot);
-    }
+  // Flared surface roots gripping the Nordic soil
+  for (let r = 0; r < 4; r++) {
+    const a = (r / 4) * Math.PI * 2 + seeded(seed + r * 5) * 0.45;
+    const rootCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 0.16, 0),
+      new THREE.Vector3(Math.cos(a) * 0.14, 0.08, Math.sin(a) * 0.14),
+      new THREE.Vector3(Math.cos(a) * 0.24, 0.01, Math.sin(a) * 0.24),
+    ]);
+    const rootMesh = new THREE.Mesh(new THREE.TubeGeometry(rootCurve, 5, 0.036, 5, false), barkMat);
+    rootMesh.castShadow = true;
+    g.add(rootMesh);
   }
 
-  // Feathered top leader crown
-  for (let k = 0; k < 2; k++) {
-    const apex = new THREE.Mesh(boughGeo, snowDusted ? snow : light);
-    apex.scale.set(0.42, 0.58, 0.42);
-    apex.position.set(leanX, trunkH - 0.18, leanZ);
-    apex.rotation.y = k * Math.PI * 0.5 + seed;
-    apex.castShadow = true;
-    g.add(apex);
+  // 5 staggered sculpted scalloped conifer bough tiers
+  const tiers = [
+    { y: 0.62, r: 0.64, h: 0.56, lobes: 7, matIdx: 0 },
+    { y: 0.94, r: 0.54, h: 0.52, lobes: 7, matIdx: 1 },
+    { y: 1.24, r: 0.44, h: 0.48, lobes: 6, matIdx: 1 },
+    { y: 1.52, r: 0.34, h: 0.44, lobes: 6, matIdx: 2 },
+    { y: 1.78, r: 0.22, h: 0.42, lobes: 5, matIdx: 2 },
+  ];
+
+  tiers.forEach((t, ti) => {
+    const geo = buildSculptedBoughTier(t.r, t.h, t.lobes, seed * 17 + ti * 31);
+    const u = Math.min(1, t.y / 1.9);
+    const m = new THREE.Mesh(geo, greens[t.matIdx]!);
+    m.position.set(leanX * u * u, t.y, leanZ * u * u);
+    m.rotation.y = ti * 0.58 + seeded(seed + ti * 13) * 0.4;
+    m.castShadow = true;
+    m.receiveShadow = true;
+    g.add(m);
+
+    // Optional thick sculpted snow cap clinging to top face of each whorl
+    if (snowDusted && ti >= 1) {
+      const capGeo = buildSculptedBoughTier(t.r * 0.84, t.h * 0.52, t.lobes, seed * 23 + ti * 19);
+      const cap = new THREE.Mesh(capGeo, snow);
+      cap.position.set(leanX * u * u, t.y + t.h * 0.21, leanZ * u * u);
+      cap.rotation.y = m.rotation.y + 0.08;
+      cap.castShadow = true;
+      g.add(cap);
+    }
+  });
+
+  g.scale.setScalar(scale);
+  return g;
+}
+
+/**
+ * Sculpted Volumetric Fractal Birch Tree:
+ * Curved pale furrowed birch trunk bifurcating via TubeGeometry branches
+ * into lush puffy multi-cluster low-poly canopies (zero flat planes!).
+ */
+export function buildFractalBirch(seed: number, scale = 1.0): THREE.Group {
+  const g = new THREE.Group();
+  const birchMat = getBirchMat();
+  const leafMats = getLeafMats();
+
+  const trunkCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, 0, 0),
+    new THREE.Vector3((seeded(seed + 1) - 0.5) * 0.14, 0.42, (seeded(seed + 2) - 0.5) * 0.14),
+    new THREE.Vector3((seeded(seed + 3) - 0.5) * 0.2, 0.88, (seeded(seed + 4) - 0.5) * 0.2),
+  ]);
+  const trunk = new THREE.Mesh(new THREE.TubeGeometry(trunkCurve, 8, 0.068, 7, false), birchMat);
+  trunk.castShadow = true;
+  trunk.receiveShadow = true;
+  g.add(trunk);
+
+  const forkOrigin = trunkCurve.getPoint(0.92);
+  const limbs = 4;
+  for (let i = 0; i < limbs; i++) {
+    const a = (i / limbs) * Math.PI * 2 + seeded(seed + i * 11) * 0.55;
+    const reach = 0.28 + seeded(seed + i * 7) * 0.22;
+    const topY = 1.18 + seeded(seed + i * 19) * 0.34;
+    const mid = new THREE.Vector3(forkOrigin.x + Math.cos(a) * reach * 0.55, (forkOrigin.y + topY) * 0.52, forkOrigin.z + Math.sin(a) * reach * 0.55);
+    const tip = new THREE.Vector3(forkOrigin.x + Math.cos(a) * reach, topY, forkOrigin.z + Math.sin(a) * reach);
+    const curve = new THREE.CatmullRomCurve3([forkOrigin, mid, tip]);
+    const limb = new THREE.Mesh(new THREE.TubeGeometry(curve, 6, 0.032, 6, false), birchMat);
+    limb.castShadow = true;
+    g.add(limb);
+
+    // Sculpted puffy multi-lobe low-poly leaf canopy cluster at each fork tip!
+    const cluster = new THREE.Group();
+    cluster.position.copy(tip);
+    for (let c = 0; c < 3; c++) {
+      const r = 0.24 + seeded(seed + i * 31 + c * 7) * 0.14;
+      const puffGeo = new THREE.IcosahedronGeometry(r, 1);
+      const pos = puffGeo.attributes.position!;
+      for (let v = 0; v < pos.count; v++) {
+        const k = 0.86 + seeded(seed + v * 5 + c) * 0.26;
+        pos.setXYZ(v, pos.getX(v) * k, pos.getY(v) * k * 0.82, pos.getZ(v) * k);
+      }
+      puffGeo.computeVertexNormals();
+      const puff = new THREE.Mesh(puffGeo, leafMats[(i + c) % leafMats.length]!);
+      puff.position.set(
+        (seeded(seed + i * 9 + c * 3) - 0.5) * 0.28,
+        (seeded(seed + i * 13 + c * 5) - 0.2) * 0.22,
+        (seeded(seed + i * 17 + c * 7) - 0.5) * 0.28,
+      );
+      puff.castShadow = true;
+      puff.receiveShadow = true;
+      cluster.add(puff);
+    }
+    g.add(cluster);
   }
 
   g.scale.setScalar(scale);
@@ -193,92 +237,77 @@ export function buildFractalPine(seed: number, scale = 1.0, snowDusted = false):
 }
 
 /**
- * Recursive L-system Birch Tree (depth 3 bifurcation) with alpha-masked leaf canopy cards!
+ * Real 3D Curved Grass Blade & Wildflower Tuft (zero flat cross-cards!):
+ * 9 sculpted gracefully arching tapered blades + tiny 3D Nordic daisies!
  */
-export function buildFractalBirch(seed: number, scale = 1.0): THREE.Group {
-  const g = new THREE.Group();
-  const birchMat = getBirchMat();
-  if (!sharedLeafMat) {
-    sharedLeafMat = new THREE.MeshStandardMaterial({
-      map: getAlphaMaskedLeafCardTexture(),
-      alphaTest: 0.42,
-      side: THREE.DoubleSide,
-      roughness: 0.82,
-    });
-  }
-  const leafGeo = new THREE.PlaneGeometry(0.48, 0.48);
-
-  const growBranch = (
-    parent: THREE.Object3D,
-    len: number,
-    radBottom: number,
-    depth: number,
-    bSeed: number,
-  ) => {
-    const mesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(radBottom * 0.65, radBottom, len, depth === 0 ? 6 : 5),
-      birchMat,
-    );
-    mesh.position.y = len / 2;
-    mesh.castShadow = true;
-    parent.add(mesh);
-
-    const tip = new THREE.Group();
-    tip.position.y = len;
-    parent.add(tip);
-
-    if (depth >= 2) {
-      // Cluster of crossed alpha-masked leaf cards at recursive terminal twigs
-      for (let c = 0; c < 3; c++) {
-        const card = new THREE.Mesh(leafGeo, sharedLeafMat!);
-        card.rotation.set(
-          (seeded(bSeed + c * 7) - 0.5) * 0.9,
-          c * (Math.PI / 3) + seeded(bSeed + c) * 0.5,
-          (seeded(bSeed + c * 11) - 0.5) * 0.5,
-        );
-        const s = 0.72 + seeded(bSeed + c * 13) * 0.42;
-        card.scale.setScalar(s);
-        card.castShadow = true;
-        card.receiveShadow = true;
-        tip.add(card);
-      }
-      return;
-    }
-
-    const forks = depth === 0 ? 3 : 2;
-    for (let f = 0; f < forks; f++) {
-      const child = new THREE.Group();
-      child.rotation.y = (f / forks) * Math.PI * 2 + seeded(bSeed + f * 17) * 1.1;
-      child.rotation.z = 0.36 + seeded(bSeed + f * 29) * 0.28;
-      tip.add(child);
-      growBranch(child, len * (0.68 + seeded(bSeed + f * 5) * 0.14), radBottom * 0.66, depth + 1, bSeed * 13 + f + 7);
-    }
-  };
-
-  growBranch(g, 0.58, 0.048, 0, seed * 19 + 3);
-  g.scale.setScalar(scale);
-  return g;
-}
-
-/** Crossed alpha-masked coastal grass blade & wildflower tuft card! */
 export function buildAlphaGrassTuft(scale = 1.0): THREE.Group {
-  if (!sharedGrassMat) {
-    sharedGrassMat = new THREE.MeshStandardMaterial({
-      map: getAlphaMaskedGrassTuftTexture(),
-      alphaTest: 0.42,
+  if (!sharedGrassBladeGeo) {
+    // Tapered arching 3D grass blade with vertex color gradient from dark soil base to sunlit tip
+    const segs = 3;
+    const verts: number[] = [];
+    const cols: number[] = [];
+    const idxs: number[] = [];
+    const cBot = new THREE.Color(0x28471c);
+    const cMid = new THREE.Color(0x4f7f31);
+    const cTop = new THREE.Color(0x8db54d);
+    const tmp = new THREE.Color();
+
+    for (let i = 0; i <= segs; i++) {
+      const u = i / segs;
+      const w = 0.022 * (1 - u * 0.92);
+      const y = u * 0.22;
+      const z = u * u * 0.085;
+      verts.push(-w, y, z, w, y, z);
+      tmp.copy(u < 0.5 ? cBot : cMid).lerp(u < 0.5 ? cMid : cTop, u < 0.5 ? u * 2 : (u - 0.5) * 2);
+      cols.push(tmp.r, tmp.g, tmp.b, tmp.r, tmp.g, tmp.b);
+      if (i < segs) {
+        const b = i * 2;
+        idxs.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
+    geo.setIndex(idxs);
+    geo.computeVertexNormals();
+    sharedGrassBladeGeo = geo;
+    sharedGrassBladeMat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
       side: THREE.DoubleSide,
-      roughness: 0.88,
+      roughness: 0.78,
     });
-    sharedGrassGeo = new THREE.PlaneGeometry(0.26, 0.22);
-    sharedGrassGeo.translate(0, 0.1, 0);
   }
+
   const g = new THREE.Group();
-  const p1 = new THREE.Mesh(sharedGrassGeo!, sharedGrassMat);
-  const p2 = new THREE.Mesh(sharedGrassGeo!, sharedGrassMat);
-  p2.rotation.y = Math.PI * 0.5;
-  p1.receiveShadow = true;
-  p2.receiveShadow = true;
-  g.add(p1, p2);
+  const baseR = 0.045;
+  for (let i = 0; i < 9; i++) {
+    const a = (i / 9) * Math.PI * 2 + seeded(i * 11) * 0.4;
+    const blade = new THREE.Mesh(sharedGrassBladeGeo!, sharedGrassBladeMat!);
+    blade.position.set(Math.cos(a) * baseR * seeded(i * 5), 0, Math.sin(a) * baseR * seeded(i * 7));
+    blade.rotation.y = a + (seeded(i * 3) - 0.5) * 0.5;
+    blade.rotation.x = 0.12 + seeded(i * 13) * 0.26;
+    blade.scale.set(0.9 + seeded(i) * 0.4, 0.72 + seeded(i * 9) * 0.65, 1);
+    blade.castShadow = true;
+    blade.receiveShadow = true;
+    g.add(blade);
+  }
+
+  // Two charming tiny 3D Nordic meadow daisies
+  const stemM = new THREE.MeshStandardMaterial({ color: 0x45732b, roughness: 0.85 });
+  const petalM = new THREE.MeshStandardMaterial({ color: 0xf7f3e4, roughness: 0.6 });
+  const coreM = new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.5 });
+  for (const [fx, fz, fh] of [[0.055, 0.025, 0.16], [-0.045, -0.035, 0.13]] as const) {
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.005, fh, 4), stemM);
+    stem.position.set(fx, fh / 2, fz);
+    g.add(stem);
+    const petal = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.016, 0.008, 6), petalM);
+    petal.position.set(fx, fh, fz);
+    g.add(petal);
+    const core = new THREE.Mesh(new THREE.SphereGeometry(0.01, 6, 5), coreM);
+    core.position.set(fx, fh + 0.006, fz);
+    g.add(core);
+  }
+
   g.scale.setScalar(scale);
   return g;
 }

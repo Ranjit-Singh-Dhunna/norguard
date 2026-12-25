@@ -136,12 +136,6 @@ export function App() {
     });
   }, [socialProvider]);
 
-  // Autofill name from signed-in email profile if blank
-  useEffect(() => {
-    if (socialSnap.user && !onlineName.trim()) {
-      setOnlineName(socialSnap.user.displayName);
-    }
-  }, [socialSnap.user]);
   const [onlineLobby, setOnlineLobby] = useState<OnlineLobby | null>(null);
   const [onlineView, setOnlineView] = useState<ProjectedGameState | null>(null);
   const [onlinePlayerId, setOnlinePlayerId] = useState<string | null>(null);
@@ -504,7 +498,7 @@ export function App() {
     }
     // Not in a room yet: auto-create one and dispatch invite as soon as JOINED arrives
     pendingInviteRecipientRef.current = { id: recipientId, name: friendName };
-    const hostName = onlineName.trim() || socialSnap.user?.displayName || 'Player 1';
+    const hostName = onlineName.trim() || 'New Viking';
     connectAndSend({ type: 'CREATE_ROOM', name: hostName });
     return `Creating room and inviting ${friendName}…`;
   };
@@ -512,7 +506,7 @@ export function App() {
   const handleAcceptInvite = async (inviteId: string, roomCode: string) => {
     await socialProvider.respondGameInvite(inviteId, 'accepted');
     const code = roomCode.trim().toUpperCase();
-    const nameToUse = onlineName.trim() || socialSnap.user?.displayName || '';
+    const nameToUse = onlineName.trim() || 'New Viking';
     setJoinCode(code);
     setShowFriends(false);
     pendingInviteCodeRef.current = code;

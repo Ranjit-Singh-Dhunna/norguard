@@ -74,11 +74,14 @@ export function makeCountShieldSprite(count: number, clanHex: string): THREE.Spr
   const mat = new THREE.SpriteMaterial({
     map: tex,
     transparent: true,
+    alphaTest: 0.2,
     depthTest: true,
     depthWrite: false,
   });
   const sp = new THREE.Sprite(mat);
-  sp.scale.set(0.36, 0.36, 1);
+  sp.scale.set(0.24, 0.24, 1);
+  sp.userData.noAO = true;
+  sp.renderOrder = 20;
   return sp;
 }
 
@@ -132,11 +135,14 @@ export function makeCreatureBadgeSprite(_shortName: string, strength: number): T
   const mat = new THREE.SpriteMaterial({
     map: tex,
     transparent: true,
+    alphaTest: 0.2,
     depthTest: true,
     depthWrite: false,
   });
   const sp = new THREE.Sprite(mat);
-  sp.scale.set(0.38, 0.38, 1);
+  sp.scale.set(0.25, 0.25, 1);
+  sp.userData.noAO = true;
+  sp.renderOrder = 20;
   return sp;
 }
 
@@ -184,10 +190,13 @@ export function makeCrispPillSprite(
   const mat = new THREE.SpriteMaterial({
     map: tex,
     transparent: true,
+    alphaTest: 0.2,
     depthTest: true,
     depthWrite: false,
   });
   const sp = new THREE.Sprite(mat);
   sp.scale.set(scaleX, scaleY, 1);
+  sp.userData.noAO = true;
+  sp.renderOrder = 20;
   return sp;
 }

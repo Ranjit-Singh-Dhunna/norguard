@@ -61,11 +61,19 @@ export function BattleOverlay({
     { x: 102, y: -10, d: '70ms', c: '#fbbf24' },
   ];
 
+  // Preview uncommitted Food spend live until player clicks Commit!
+  const isFoodPrompt = prompt?.type === 'COMBAT_FOOD' && isMyPrompt;
+  const previewAtkFood = isFoodPrompt && prompt.role === 'attacker' ? combatFood : battle.attackerFoodSpent;
+  const previewDefFood = isFoodPrompt && prompt.role === 'defender' ? combatFood : battle.defenderFoodSpent;
+  const atkChiefBonus = (battle.attackerWarchief ?? 0) * 2;
+  const defChiefBonus = (battle.defenderWarchief ?? 0) * 2;
+
   // Live power totals (even before dice resolve, show real-time tug-of-war!)
   const liveAtkPower =
     battle.attackerTotal ??
     battle.attackerUnits +
-      battle.attackerFoodSpent +
+      atkChiefBonus +
+      previewAtkFood +
       battle.attackerBonus +
       (battle.attackerDieChoice?.axes ?? 0);
   const liveDefPower =
@@ -73,7 +81,8 @@ export function BattleOverlay({
     (isCreature
       ? battle.defenderBonus + (battle.defenderDieChoice?.axes ?? 0)
       : battle.defenderUnits +
-        battle.defenderFoodSpent +
+        defChiefBonus +
+        previewDefFood +
         battle.defenderBonus +
         (battle.defenderDieChoice?.axes ?? 0));
   const totalPool = Math.max(1, liveAtkPower + liveDefPower);
@@ -105,22 +114,18 @@ export function BattleOverlay({
         </div>
       )}
 
-      {/* Outcome Banner Ribbon */}
-      {isResolved && (
-        <div className={`ng-outcome-ribbon ${didIWin ? 'win' : didILose ? 'lose' : 'neutral'}`}>
-          {didIWin ? 'VICTORY' : didILose ? 'DEFEAT' : `${winnerLabel}`}
-        </div>
-      )}
-      {/* Header strip */}
+      {/* Clean inline battle header with outcome badge (never overlaps top toolbar!) */}
       <div className="ng-battle-head">
         <div className="ng-battle-eyebrow">
-          <SwordsIcon size={14} color="#fb7185" />
-          <span>CLASH</span>
+          <SwordsIcon size={13} color={isResolved ? (didIWin ? '#8a5a08' : didILose ? '#991b1b' : '#25525e') : '#991b1b'} />
+          <span>{isResolved ? (didIWin ? 'VICTORY' : didILose ? 'DEFEAT' : 'RESULT') : 'CLASH'}</span>
         </div>
         <strong className="ng-battle-location">
           {state.territories[battle.territoryId]?.name ?? 'Battlefield'}
         </strong>
-        <span className="ng-battle-tie-pill">Ties → DEF</span>
+        <span className="ng-battle-tie-pill">
+          {isResolved ? winnerLabel : 'Ties → DEF'}
+        </span>
       </div>
 
       {/* Live Tug-of-War Power Bar */}
@@ -170,14 +175,21 @@ export function BattleOverlay({
           />
 
           <div className="ng-stat-chips">
-            <span className="ng-stat-chip">
-              <SwordsIcon size={12} />
-              <b>{battle.attackerUnits}</b>
-            </span>
-            {battle.attackerFoodSpent > 0 && (
+            {battle.attackerUnits > 0 && (
+              <span className="ng-stat-chip">
+                <SwordsIcon size={12} />
+                <b>{battle.attackerUnits}</b>
+              </span>
+            )}
+            {(battle.attackerWarchief ?? 0) > 0 && (
+              <span className="ng-stat-chip bonus" title="Kaija (Warchief: 2 STR)">
+                <b>Kaija +2</b>
+              </span>
+            )}
+            {previewAtkFood > 0 && (
               <span className="ng-stat-chip food">
                 <FoodIcon size={12} />
-                <b>+{battle.attackerFoodSpent}</b>
+                <b>+{previewAtkFood}</b>
               </span>
             )}
             {battle.attackerBonus > 0 && (
@@ -211,10 +223,9 @@ export function BattleOverlay({
           </div>
         </div>
 
-        {/* Center VS Medallion */}
-        <div className={`ng-vs-orb ${isResolved ? 'burst' : ''}`}>
-          <SwordsIcon size={20} color="#fff7d6" />
-          <span>{isResolved ? 'END' : 'VS'}</span>
+        {/* Clean matte center divider badge (replaces glowing orange-red circle!) */}
+        <div className={`ng-vs-orb ${isResolved ? 'resolved' : ''}`}>
+          <span>{isResolved ? 'DONE' : 'VS'}</span>
         </div>
 
         {/* DEFENDER */}
@@ -253,10 +264,15 @@ export function BattleOverlay({
                 <b>{battle.defenderUnits}</b>
               </span>
             )}
-            {!isCreature && battle.defenderFoodSpent > 0 && (
+            {!isCreature && (battle.defenderWarchief ?? 0) > 0 && (
+              <span className="ng-stat-chip bonus" title="Kaija (Warchief: 2 STR)">
+                <b>Kaija +2</b>
+              </span>
+            )}
+            {!isCreature && previewDefFood > 0 && (
               <span className="ng-stat-chip food">
                 <FoodIcon size={12} />
-                <b>+{battle.defenderFoodSpent}</b>
+                <b>+{previewDefFood}</b>
               </span>
             )}
             {!isCreature && battle.defenderBonus > 0 && (
@@ -299,6 +315,15 @@ export function BattleOverlay({
             <b>{prompt.role === 'attacker' ? att.name : defName}</b> — spend Food for <b>+1 Power</b> each (max {prompt.maxFood})
           </div>
           <div className="ng-food-slider-row">
+            <button
+              type="button"
+              className="ng-food-step-btn"
+              disabled={combatFood <= 0}
+              onClick={() => setCombatFood(Math.max(0, combatFood - 1))}
+              aria-label="Decrease Food"
+            >
+              −
+            </button>
             <input
               type="range"
               className="ng-range"
@@ -307,6 +332,15 @@ export function BattleOverlay({
               value={combatFood}
               onChange={(e) => setCombatFood(Number(e.target.value))}
             />
+            <button
+              type="button"
+              className="ng-food-step-btn"
+              disabled={combatFood >= prompt.maxFood}
+              onClick={() => setCombatFood(Math.min(prompt.maxFood, combatFood + 1))}
+              aria-label="Increase Food"
+            >
+              +
+            </button>
             <span className="ng-food-value">
               <FoodIcon size={15} />
               <b>+{combatFood}</b>

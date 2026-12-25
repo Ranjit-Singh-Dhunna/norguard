@@ -142,14 +142,14 @@ export function createVolumetricLightShafts(): {
       varying vec3 vViewDir;
 
       void main() {
-        // Soft tapered bell profile horizontally & smooth top/bottom atmospheric fade
+        // Soft tapered bell profile horizontally & smooth top/bottom + waterline atmospheric fade
         float across = sin(vUv.x * 3.14159265);
-        float beamProfile = pow(max(across, 0.0), 2.2);
-        float vertFade = smoothstep(0.0, 0.28, vUv.y) * smoothstep(1.0, 0.24, vUv.y);
+        float beamProfile = pow(max(across, 0.0), 2.4);
+        float vertFade = smoothstep(0.0, 0.34, vUv.y) * smoothstep(1.0, 0.28, vUv.y);
         // Subtle drifting atmospheric dust / fjord mist streaks inside the light shaft
-        float streaks = 0.72 + 0.28 * sin(vUv.x * 16.0 + uTime * 0.18 + sin(vUv.y * 5.0 - uTime * 0.11));
-        // Fade cleanly when viewed edge-on so flat planes never pop sharply while orbiting!
-        float facing = pow(abs(dot(normalize(vNormalW), normalize(vViewDir))), 0.85);
+        float streaks = 0.72 + 0.28 * sin(vUv.x * 14.0 + uTime * 0.16 + sin(vUv.y * 4.5 - uTime * 0.09));
+        // Fade cleanly when viewed edge-on so flat planes never cut a hard line across the sea!
+        float facing = pow(abs(dot(normalize(vNormalW), normalize(vViewDir))), 1.25);
         float alpha = beamProfile * vertFade * streaks * facing * uStrength;
         gl_FragColor = vec4(uColor * alpha, alpha);
       }
@@ -379,40 +379,44 @@ export function createNordicWater(): {
       varying vec3 vApproxNormal;
       varying vec4 vReflectUv;
 
-      float hash(vec2 p) {
-        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+      vec2 hash22(vec2 p) {
+        p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)));
+        return -1.0 + 2.0 * fract(sin(p) * 43758.5453123);
       }
 
+      // Smooth quintic gradient noise (preserves exact previous water look with ZERO square grid artifacts!)
       float noise(vec2 p) {
         vec2 i = floor(p);
         vec2 f = fract(p);
-        f = f * f * (3.0 - 2.0 * f);
-        float a = hash(i);
-        float b = hash(i + vec2(1.0, 0.0));
-        float c = hash(i + vec2(0.0, 1.0));
-        float d = hash(i + vec2(1.0, 1.0));
-        return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+        vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+        float a = dot(hash22(i + vec2(0.0, 0.0)), f - vec2(0.0, 0.0));
+        float b = dot(hash22(i + vec2(1.0, 0.0)), f - vec2(1.0, 0.0));
+        float c = dot(hash22(i + vec2(0.0, 1.0)), f - vec2(0.0, 1.0));
+        float d = dot(hash22(i + vec2(1.0, 1.0)), f - vec2(1.0, 1.0));
+        return 0.5 + 0.5 * mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
       }
 
       void main() {
         vec2 p = vWorldPos.xz;
         vec2 uv = (p - uMaskMin) / (uMaskMax - uMaskMin);
-        float inBounds = step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0);
-        float prox = texture2D(uIslandMask, clamp(uv, 0.0, 1.0)).r * inBounds;
+        float edgeX = smoothstep(0.0, 0.06, uv.x) * smoothstep(1.0, 0.94, uv.x);
+        float edgeY = smoothstep(0.0, 0.06, uv.y) * smoothstep(1.0, 0.94, uv.y);
+        float prox = texture2D(uIslandMask, clamp(uv, 0.0, 1.0)).r * edgeX * edgeY;
 
-        // Animated organic surface ripple normal perturbation
-        float n1 = noise(p * 1.15 + vec2(uTime * 0.22, -uTime * 0.16));
-        float n2 = noise(p * 2.1 - vec2(uTime * 0.18, uTime * 0.24));
+        // Exact lively previous water look — rotated smooth gradient noise eliminates blocky reflection!
+        const mat2 rotA = mat2(0.84, -0.54, 0.54, 0.84);
+        float n1 = noise(p * 1.05 + vec2(uTime * 0.22, -uTime * 0.16));
+        float n2 = noise(rotA * p * 1.95 - vec2(uTime * 0.18, uTime * 0.24));
         float ripples = n1 * 0.6 + n2 * 0.4;
-        vec3 N = normalize(vApproxNormal + vec3((n1 - 0.5) * 0.18, 0.0, (n2 - 0.5) * 0.18));
+        vec3 N = normalize(vApproxNormal + vec3((n1 - 0.5) * 0.16, 0.0, (n2 - 0.5) * 0.16));
         vec3 V = normalize(cameraPosition - vWorldPos);
         vec3 L = normalize(uSunDir);
 
-        // Rich deep fjord blue -> soft calm turquoise shallows around islands
+        // Rich deep fjord blue -> soft calm turquoise shallows around islands (exact previous palette!)
         float shallowMask = smoothstep(0.08, 0.72, prox);
         vec3 waterCol = mix(uDeepColor, uShallowColor, shallowMask * 0.72);
 
-        // Delicate caustics shimmer in the shallow coastal shelf
+        // Crisp delicate caustics shimmer in the shallow coastal shelf
         float caustic = smoothstep(0.58, 0.82, sin(p.x * 2.8 + uTime * 1.1 + n1 * 4.0) * cos(p.y * 2.6 - uTime * 0.9 + n2 * 3.5) * 0.5 + 0.5);
         waterCol = mix(waterCol, uShallowColor * 1.08, caustic * shallowMask * 0.18);
 
@@ -420,32 +424,41 @@ export function createNordicWater(): {
         float crest = smoothstep(0.02, 0.095, vWaveHeight + (ripples - 0.5) * 0.04);
         waterCol = mix(waterCol, waterCol * 1.12 + vec3(0.02, 0.04, 0.06), crest * 0.42);
 
-        // Classic open-ocean wavelets
-        float glintNoise = noise(p * 0.9 + vec2(uTime * 0.3, uTime * 0.12));
-        float wavelet = smoothstep(0.76, 0.84, glintNoise * (0.65 + crest * 0.7));
+        // Classic open-ocean wavelets (smooth non-blocky!)
+        float glintNoise = noise(rotA * p * 0.92 + vec2(uTime * 0.3, uTime * 0.12));
+        float wavelet = smoothstep(0.75, 0.88, glintNoise * (0.68 + crest * 0.65));
         waterCol = mix(waterCol, uFoamColor, wavelet * 0.14 * (1.0 - prox * 0.5));
 
-        // Slight yet noticeable wave-perturbed real-time PLANAR REFLECTION!
+        // Softly blurred planar reflection (fixes blocky/square sun & scene reflections!)
         float fresnel = pow(1.0 - max(dot(N, V), 0.0), 2.8);
         vec2 rUv = vReflectUv.xy / max(vReflectUv.w, 0.0001);
-        vec2 distort = (N.xz + vec2(n1 - 0.5, n2 - 0.5) * 0.22) * 0.032;
-        vec2 sampleUv = clamp(rUv + distort, 0.002, 0.998);
-        vec3 reflCol = texture2D(uReflectionMap, sampleUv).rgb;
-        // Soften reflection slightly so it harmonizes smoothly with the painterly fjord water
-        reflCol = min(reflCol, vec3(0.92));
-        float reflectMix = clamp((0.04 + fresnel * 0.14) * (uReflectStrength / 0.13), 0.0, 0.16);
+        vec2 distort = (N.xz + vec2(n1 - 0.5, n2 - 0.5) * 0.18) * 0.026;
+        vec2 sampleUv = clamp(rUv + distort, 0.005, 0.995);
+        float b = 0.0028;
+        vec3 reflCol = (
+          texture2D(uReflectionMap, sampleUv).rgb * 0.4 +
+          texture2D(uReflectionMap, clamp(sampleUv + vec2(b, 0.0), 0.005, 0.995)).rgb * 0.15 +
+          texture2D(uReflectionMap, clamp(sampleUv - vec2(b, 0.0), 0.005, 0.995)).rgb * 0.15 +
+          texture2D(uReflectionMap, clamp(sampleUv + vec2(0.0, b), 0.005, 0.995)).rgb * 0.15 +
+          texture2D(uReflectionMap, clamp(sampleUv - vec2(0.0, b), 0.005, 0.995)).rgb * 0.15
+        );
+        reflCol = min(reflCol, vec3(0.9));
+        float dist = length(vWorldPos - cameraPosition);
+        float uvSafe = smoothstep(0.01, 0.07, rUv.x) * smoothstep(0.99, 0.93, rUv.x)
+                     * smoothstep(0.01, 0.07, rUv.y) * smoothstep(0.99, 0.93, rUv.y);
+        float reflectMix = clamp((0.04 + fresnel * 0.14) * (uReflectStrength / 0.13), 0.0, 0.16) * uvSafe;
         waterCol = mix(waterCol, reflCol, reflectMix * (1.0 - prox * 0.25));
 
         // Soft sky horizon Fresnel lift on grazing angles
         waterCol = mix(waterCol, uSkyHorizonColor * 0.88, fresnel * 0.18);
 
-        // Soft sunlit sparkles on waves
+        // Smooth circular sunlit shimmer on waves (NO square specular patches!)
         vec3 H = normalize(L + V);
-        float spec = pow(max(dot(N, H), 0.0), 96.0);
-        float specSparkle = smoothstep(0.32, 0.68, spec) * (0.7 + 0.3 * n2);
-        waterCol += uGlintColor * specSparkle * 0.45;
+        float spec = pow(max(dot(N, H), 0.0), 72.0);
+        float specSparkle = smoothstep(0.18, 0.72, spec) * (0.72 + 0.28 * n2);
+        waterCol += uGlintColor * specSparkle * 0.36;
 
-        // Delicate calm sea-mist shoreline foam rings (never white glare!)
+        // Exact delicate calm sea-mist shoreline foam rings (never white glare!)
         float foamEdge = prox + (n1 - 0.5) * 0.09 + (n2 - 0.5) * 0.04;
         float mainFoam = smoothstep(0.76, 0.88, foamEdge);
         float pulseWave = sin(foamEdge * 28.0 - uTime * 2.2 + n1 * 2.5);
@@ -454,7 +467,6 @@ export function createNordicWater(): {
         waterCol = mix(waterCol, uFoamColor, totalFoam);
 
         // Distance atmospheric fog seamlessly fading ocean into horizon
-        float dist = length(vWorldPos - cameraPosition);
         float fogFactor = smoothstep(uFogNear, uFogFar, dist);
         waterCol = mix(waterCol, uFogColor, fogFactor);
 
@@ -466,11 +478,13 @@ export function createNordicWater(): {
     `,
   });
 
-  const geo = new THREE.PlaneGeometry(380, 380, 128, 128);
+  // High-density ocean mesh so wave curves stay silky smooth across wide zoomed-out vistas!
+  const geo = new THREE.PlaneGeometry(420, 420, 148, 148);
   geo.rotateX(-Math.PI / 2);
   const mesh = new THREE.Mesh(geo, mat);
   mesh.position.set(10, 0, 10);
   mesh.receiveShadow = false;
+  mesh.name = 'nordic-ocean';
 
   const setReflectionSize = (width: number, height: number) => {
     const rw = Math.max(256, Math.min(1024, Math.floor(width * 0.5)));
@@ -521,7 +535,8 @@ export function createNordicWater(): {
     textureMatrix.multiply(virtualCamera.matrixWorldInverse);
 
     // Oblique near-plane clipping (Lengyel) so geometry submerged below waterY never bleeds into reflection!
-    reflectorPlane.setFromNormalAndCoplanarPoint(reflectNormal, reflectOrigin);
+    // Push oblique near-plane slightly below waterY so shoreline reflections never clip diagonally
+    reflectorPlane.setFromNormalAndCoplanarPoint(reflectNormal, new THREE.Vector3(reflectOrigin.x, waterY - 0.02, reflectOrigin.z));
     reflectorPlane.applyMatrix4(virtualCamera.matrixWorldInverse);
     clipPlane.set(
       reflectorPlane.normal.x,

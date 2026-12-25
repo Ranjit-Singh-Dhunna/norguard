@@ -1,6 +1,9 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { assetUrl } from '../assetUrl';
 import { buildAlphaGrassTuft, buildFractalBirch, buildFractalPine } from './fractalTrees';
 import { getProceduralMountainMaps } from './proceduralMaterials';
+import { buildArtisanLongship } from './proceduralProps';
 
 function seeded(n: number): number {
   const x = Math.sin(n * 127.1 + 311.7) * 43758.5453123;
@@ -255,12 +258,13 @@ export function buildLivingEnvironment(scene: THREE.Scene): AnimatedEnvHandle {
       cluster.add(mist);
     }
 
+    // Subtle feathered water collar around mountains/islands (no harsh white ring)
     const collar = new THREE.Mesh(
-      new THREE.RingGeometry(r * 1.12, r * 1.44, 20),
+      new THREE.RingGeometry(r * 1.15, r * 1.5, 24),
       foamCollarMat.clone(),
     );
     collar.rotation.x = -Math.PI / 2;
-    collar.position.y = 0.05;
+    collar.position.y = 0.04;
     cluster.add(collar);
     foamRings.push({ mesh: collar, phase: i * 0.9 });
 
@@ -483,110 +487,83 @@ export function buildLivingEnvironment(scene: THREE.Scene): AnimatedEnvHandle {
     });
   }
 
-  // 5. Bobbing Miniature Viking Longships (sailing strictly BOW-FIRST along their tangent!)
-  function createStripedSailTexture(stripeHex: string): THREE.CanvasTexture {
-    const c = document.createElement('canvas');
-    c.width = 128;
-    c.height = 128;
-    const ctx = c.getContext('2d')!;
-    const stripes = 6;
-    const sw = c.width / stripes;
-    for (let s = 0; s < stripes; s++) {
-      ctx.fillStyle = s % 2 === 0 ? '#f0e7d4' : stripeHex;
-      ctx.fillRect(s * sw, 0, sw + 1, c.height);
+  // 5. Bobbing Blender-Sculpted Viking Longships (sailing strictly BOW-FIRST along their tangent!)
+  const shipLoader = new GLTFLoader();
+  let blenderShipPromise: Promise<THREE.Group> | null = null;
+  const loadBlenderShip = () => {
+    if (!blenderShipPromise) {
+      blenderShipPromise = new Promise((resolve, reject) => {
+        shipLoader.load(assetUrl('/models/longship.glb'), (g) => resolve(g.scene), undefined, reject);
+      });
     }
-    const g = ctx.createLinearGradient(0, 0, 0, c.height);
-    g.addColorStop(0, 'rgba(0,0,0,0.08)');
-    g.addColorStop(0.5, 'rgba(255,255,255,0.12)');
-    g.addColorStop(1, 'rgba(0,0,0,0.16)');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, c.width, c.height);
-    const tex = new THREE.CanvasTexture(c);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    return tex;
-  }
+    return blenderShipPromise;
+  };
 
-  function buildLongship(sailColor: string): { ship: THREE.Group; sail: THREE.Mesh } {
-    const ship = new THREE.Group();
-    const hullMat = new THREE.MeshStandardMaterial({ color: 0x6b4326, roughness: 0.85, flatShading: true });
-    const trimMat = new THREE.MeshStandardMaterial({ color: 0x9a6434, roughness: 0.8, flatShading: true });
-    const mastMat = new THREE.MeshStandardMaterial({ color: 0x4f3018, roughness: 0.9 });
+  function buildLongship(sailColor: string): {
+    ship: THREE.Group;
+    sail: THREE.Mesh;
+    oars: Array<{ obj: THREE.Object3D; baseRotX: number; baseRotY: number; baseRotZ: number; side: number; idx: number }>;
+    blenderSail: { mesh: THREE.Mesh | null };
+  } {
+    const built = buildArtisanLongship(sailColor);
+    const container = new THREE.Group();
+    const fallbackShip = built.ship;
+    container.add(fallbackShip);
 
-    const hull = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.22, 1.38), hullMat);
-    hull.position.y = 0.08;
-    hull.castShadow = true;
-    ship.add(hull);
+    const oars: Array<{ obj: THREE.Object3D; baseRotX: number; baseRotY: number; baseRotZ: number; side: number; idx: number }> = [];
+    const blenderSail: { mesh: THREE.Mesh | null } = { mesh: null };
 
-    const prowF = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.56, 4), trimMat);
-    prowF.rotation.x = Math.PI * 0.32;
-    prowF.position.set(0, 0.28, 0.78);
-    ship.add(prowF);
+    // Hot-swap in the sculpted Blender longship once loaded (tinted with sailColor + animated oars!)
+    loadBlenderShip()
+      .then((proto) => {
+        const clone = proto.clone(true);
+        clone.traverse((ch) => {
+          // Capture real gunwale oar pivots for synchronized rowing animation!
+          if (ch.name.startsWith('oar_p_')) {
+            const parts = ch.name.split('_');
+            const idx = Number(parts[2] ?? 0);
+            const side = Number(parts[3] ?? 1);
+            oars.push({
+              obj: ch,
+              baseRotX: ch.rotation.x,
+              baseRotY: ch.rotation.y,
+              baseRotZ: ch.rotation.z,
+              side: side < 0 ? -1 : 1,
+              idx,
+            });
+          }
+          const m = ch as THREE.Mesh;
+          if (!m.isMesh) return;
+          if (m.name === 'longship_sail') blenderSail.mesh = m;
+          m.castShadow = true;
+          m.receiveShadow = true;
+          if (m.material) {
+            const mats = Array.isArray(m.material) ? m.material : [m.material];
+            const updated = mats.map((raw) => {
+              const sm = raw as THREE.MeshStandardMaterial;
+              if (sm.name === 'ls_red') {
+                const c = sm.clone();
+                c.color.set(sailColor);
+                return c;
+              }
+              return sm;
+            });
+            m.material = Array.isArray(m.material) ? updated : updated[0]!;
+          }
+        });
+        container.remove(fallbackShip);
+        container.add(clone);
+      })
+      .catch(() => {});
 
-    const prowB = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.46, 4), trimMat);
-    prowB.rotation.x = -Math.PI * 0.34;
-    prowB.position.set(0, 0.24, -0.76);
-    ship.add(prowB);
-
-    const shieldMat1 = new THREE.MeshStandardMaterial({ color: sailColor, roughness: 0.55 });
-    const shieldMat2 = new THREE.MeshStandardMaterial({ color: 0xe6c16c, roughness: 0.5 });
-    for (let s = 0; s < 4; s++) {
-      for (const side of [-1, 1]) {
-        const sh = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.085, 0.085, 0.03, 10),
-          (s + (side > 0 ? 1 : 0)) % 2 === 0 ? shieldMat1 : shieldMat2,
-        );
-        sh.rotation.z = Math.PI / 2;
-        sh.position.set(side * 0.245, 0.16, -0.36 + s * 0.24);
-        ship.add(sh);
-      }
-    }
-
-    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.036, 1.12, 6), mastMat);
-    mast.position.y = 0.64;
-    mast.castShadow = true;
-    ship.add(mast);
-
-    const yard = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.92, 6), mastMat);
-    yard.rotation.z = Math.PI / 2;
-    yard.position.set(0, 1.06, 0.02);
-    ship.add(yard);
-
-    const sailGeo = new THREE.PlaneGeometry(0.84, 0.72, 6, 6);
-    const sp = sailGeo.attributes.position!;
-    for (let v = 0; v < sp.count; v++) {
-      const vx = sp.getX(v);
-      const vy = sp.getY(v);
-      const bulge = Math.cos((vx / 0.42) * 1.1) * Math.cos((vy / 0.36) * 1.05) * 0.18;
-      sp.setZ(v, bulge);
-    }
-    sailGeo.computeVertexNormals();
-    const sail = new THREE.Mesh(
-      sailGeo,
-      new THREE.MeshStandardMaterial({
-        map: createStripedSailTexture(sailColor),
-        side: THREE.DoubleSide,
-        roughness: 0.78,
-      }),
-    );
-    sail.position.set(0, 0.71, 0.06);
-    sail.castShadow = true;
-    ship.add(sail);
-
-    const wake = new THREE.Mesh(
-      new THREE.RingGeometry(0.38, 0.72, 16),
-      new THREE.MeshBasicMaterial({ color: 0xf0faff, transparent: true, opacity: 0.4, side: THREE.DoubleSide }),
-    );
-    wake.rotation.x = -Math.PI / 2;
-    wake.scale.set(0.7, 1.45, 1);
-    wake.position.y = 0.03;
-    ship.add(wake);
-
-    return { ship, sail };
+    return { ship: container, sail: built.sail, oars, blenderSail };
   }
 
   interface ShipState {
     ship: THREE.Group;
     sail: THREE.Mesh;
+    oars: Array<{ obj: THREE.Object3D; baseRotX: number; baseRotY: number; baseRotZ: number; side: number; idx: number }>;
+    blenderSail: { mesh: THREE.Mesh | null };
     baseRadiusX: number;
     baseRadiusZ: number;
     curRadiusX: number;
@@ -624,9 +601,9 @@ export function buildLivingEnvironment(scene: THREE.Scene): AnimatedEnvHandle {
     mountainWorld.scale.setScalar(mountainWorld.scale.x + (targetMtnScale - mountainWorld.scale.x) * Math.min(1, dt * 1.5));
 
     for (const f of foamRings) {
-      const s = 1 + Math.sin(t * 2.1 + f.phase) * 0.06;
+      const s = 1 + Math.sin(t * 2.1 + f.phase) * 0.05;
       f.mesh.scale.set(s, s, 1);
-      (f.mesh.material as THREE.MeshBasicMaterial).opacity = 0.16 + Math.sin(t * 2.1 + f.phase) * 0.06;
+      (f.mesh.material as THREE.MeshBasicMaterial).opacity = 0.09 + Math.sin(t * 2.1 + f.phase) * 0.03;
     }
 
     for (const tr of swayingTrees) {
@@ -675,11 +652,26 @@ export function buildLivingEnvironment(scene: THREE.Scene): AnimatedEnvHandle {
       const sz = boardCenter.z + Math.sin(a) * sh.curRadiusZ;
       const vx = -Math.sin(a) * sh.curRadiusX * sh.speed;
       const vz = Math.cos(a) * sh.curRadiusZ * sh.speed;
-      sh.ship.position.set(sx, 0.02 + Math.sin(t * 1.45 + sh.phase) * 0.06, sz);
-      sh.ship.rotation.y = Math.atan2(vx, vz);
-      sh.ship.rotation.z = Math.sin(t * 1.15 + sh.phase) * 0.06;
-      sh.ship.rotation.x = Math.cos(t * 1.6 + sh.phase) * 0.035;
-      sh.sail.scale.z = 0.92 + Math.sin(t * 2.2 + sh.phase) * 0.14;
+      // Nestle keel firmly INTO the fjord waterline (no hovering!) & add +Math.PI so Blender's -Z bow sails HEAD-FIRST!
+      sh.ship.position.set(sx, -0.12 + Math.sin(t * 1.45 + sh.phase) * 0.032, sz);
+      sh.ship.rotation.y = Math.atan2(vx, vz) + Math.PI;
+      sh.ship.rotation.z = Math.sin(t * 1.15 + sh.phase) * 0.042;
+      sh.ship.rotation.x = Math.cos(t * 1.6 + sh.phase) * 0.025;
+      // Gentle wind billow on the active sail
+      if (sh.blenderSail.mesh) {
+        sh.blenderSail.mesh.scale.z = 0.94 + Math.sin(t * 2.2 + sh.phase) * 0.1;
+      } else {
+        sh.sail.scale.z = 0.92 + Math.sin(t * 2.2 + sh.phase) * 0.14;
+      }
+      // Synchronized rowing oar strokes dipping into & pulling cleanly through the sea!
+      const rowPhase = t * 2.55 + sh.phase * 2.0;
+      for (const oar of sh.oars) {
+        const stroke = rowPhase + oar.idx * 0.18;
+        const sweep = Math.sin(stroke) * 0.34 * oar.side;
+        const dip = Math.cos(stroke) * 0.16;
+        oar.obj.rotation.y = oar.baseRotY + sweep;
+        oar.obj.rotation.x = oar.baseRotX + dip;
+      }
     }
   };
 

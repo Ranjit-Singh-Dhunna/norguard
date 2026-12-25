@@ -99,6 +99,18 @@ export function enhanceGlbPrototype(modelId: string, root: THREE.Group): void {
     const hsl = { h: 0, s: 0, l: 0 };
     col.getHSL(hsl);
 
+    // Preserve crisp packed PBR textures on newly upgraded Blender GLBs!
+    if (mat.map) {
+      if (isRune) {
+        mat.emissive.setHex(0x000000);
+        mat.emissiveIntensity = 0;
+        mat.roughness = Math.max(mat.roughness, 0.80);
+      }
+      mat.needsUpdate = true;
+      mesh.material = mat;
+      return;
+    }
+
     // 1. Border Walls: transform bright plastic yellow-tan into rich weathered Nordic oak & mossy fieldstone!
     if (isWall) {
       if (hsl.h > 0.06 && hsl.h < 0.16 && hsl.l > 0.35) {
@@ -126,11 +138,12 @@ export function enhanceGlbPrototype(modelId: string, root: THREE.Group): void {
       mat.roughness = 0.28;
       mat.envMapIntensity = 1.1;
     }
-    // 3. Luminous carved runes / magical blue/teal crystals (HDR emissive catching selective bloom!)
-    else if (isRune && hsl.h > 0.48 && hsl.h < 0.65 && hsl.s > 0.35) {
-      mat.emissive = col.clone();
-      mat.emissiveIntensity = 1.95;
-      mat.roughness = 0.2;
+    // 3. Natural carved runes on stone models (ZERO glow/particle/emissive effect per user request!)
+    else if (isRune && hsl.h > 0.44 && hsl.h < 0.68) {
+      mat.emissive.setHex(0x000000);
+      mat.emissiveIntensity = 0.0;
+      mat.roughness = 0.86;
+      mat.metalness = 0.04;
     }
     // 4. Lush painterly pine & meadow foliage
     else if (hsl.h > 0.2 && hsl.h < 0.42 && hsl.s > 0.22) {
@@ -153,6 +166,11 @@ export function enhanceGlbPrototype(modelId: string, root: THREE.Group): void {
       mat.metalness = 0.04;
     }
 
+    // Strip ANY pre-baked emissive glow on stone models (`runestone`, `resource_lore`, etc.)
+    if (isRune) {
+      mat.emissive.setHex(0x000000);
+      mat.emissiveIntensity = 0.0;
+    }
     mat.needsUpdate = true;
     mesh.material = mat;
   });

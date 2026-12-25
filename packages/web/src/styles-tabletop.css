@@ -777,21 +777,35 @@ body {
 .ys-inline {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: 3px;
   font-weight: 800;
-  vertical-align: -1px;
+  line-height: 1;
+}
+
+.ys-inline svg {
+  display: block;
+  vertical-align: middle !important;
 }
 
 .ys-text-ok {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   font-size: 12.5px;
   font-weight: 600;
   color: #274a38;
+  line-height: 1.2;
 }
 
 .ys-text-plain {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
   font-size: 12.5px;
   font-weight: 600;
   color: #1e3342;
+  line-height: 1.2;
 }
 
 .ys-val-danger {
@@ -1050,28 +1064,28 @@ body {
 .ng-battle-arena {
   position: fixed;
   left: 50%;
-  top: 52px;
+  top: 62px;
   transform: translateX(-50%);
   width: min(610px, calc(100vw - 32px));
   z-index: 55;
   padding: 16px 18px;
-  border-radius: 20px;
+  border-radius: 16px;
   background: var(--paper-solid);
-  border: 2px solid var(--paper-ink-border);
-  box-shadow: 0 6px 0 rgba(16, 38, 52, 0.2), 0 28px 64px rgba(8, 26, 40, 0.36);
+  border: 1.5px solid var(--paper-ink-border);
+  box-shadow: 0 18px 44px rgba(10, 24, 34, 0.28);
   color: var(--ink);
-  animation: ngBattleEnter 280ms cubic-bezier(0.22, 1, 0.36, 1);
-  overflow: visible;
+  animation: ngBattleEnter 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  overflow: hidden;
 }
 
 .ng-battle-arena.outcome-win {
-  border-color: #d99b1e;
-  box-shadow: 0 6px 0 #a16a07, 0 0 42px rgba(245, 185, 66, 0.55), 0 28px 64px rgba(8, 26, 40, 0.36);
+  border-color: #b58428;
+  box-shadow: 0 18px 44px rgba(10, 24, 34, 0.28), 0 0 0 2px rgba(201, 152, 54, 0.25);
 }
 
 .ng-battle-arena.outcome-lose {
-  border-color: var(--berry);
-  animation: ngDefeatShake 520ms cubic-bezier(0.36, 0.07, 0.19, 0.97);
+  border-color: #9f2d36;
+  animation: ngDefeatShake 440ms cubic-bezier(0.36, 0.07, 0.19, 0.97);
 }
 
 @keyframes ngBattleEnter {
@@ -1345,32 +1359,25 @@ body {
 
 .ng-vs-orb {
   align-self: center;
-  width: 54px;
-  height: 54px;
-  border-radius: 999px;
-  display: flex;
-  flex-direction: column;
+  min-width: 46px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 8px;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 2px;
-  background: var(--ink);
-  border: 2px solid #ffffff;
-  box-shadow: 0 6px 18px rgba(10, 26, 40, 0.3);
-  font-size: 9px;
-  font-weight: 900;
-  letter-spacing: 0.14em;
-  color: #fff8e2;
+  background: var(--paper-well);
+  border: 1.5px solid rgba(26, 45, 58, 0.18);
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: var(--ink-soft);
 }
 
-.ng-vs-orb.burst {
-  background: linear-gradient(135deg, #f5b942 0%, #c23842 100%);
-  border-color: #fde68a;
-  animation: ngVsPulse 720ms ease-in-out infinite alternate;
-}
-
-@keyframes ngVsPulse {
-  from { transform: scale(1); }
-  to { transform: scale(1.13); }
+.ng-vs-orb.resolved {
+  background: #d5cfc2;
+  color: var(--ink);
+  border-color: rgba(26, 45, 58, 0.26);
 }
 
 .ng-battle-controls {
@@ -1384,7 +1391,25 @@ body {
 
 .ng-battle-prompt { text-align: center; font-size: 13px; color: var(--ink-soft); }
 .ng-battle-prompt b { color: var(--ink); }
-.ng-food-slider-row { display: flex; align-items: center; gap: 12px; }
+.ng-food-slider-row { display: flex; align-items: center; gap: 8px; }
+.ng-food-step-btn {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 8px;
+  border: 1px solid rgba(54, 42, 28, 0.32);
+  background: linear-gradient(180deg, #ede4d2 0%, #d8ccb4 100%);
+  color: #2c2115;
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.ng-food-step-btn:hover:not(:disabled) { background: linear-gradient(180deg, #f5ecdc 0%, #e4d8c0 100%); }
+.ng-food-step-btn:disabled { opacity: 0.4; cursor: default; }
 .ng-range { flex: 1; accent-color: var(--honey-deep); cursor: pointer; }
 .ng-food-value {
   display: inline-flex;

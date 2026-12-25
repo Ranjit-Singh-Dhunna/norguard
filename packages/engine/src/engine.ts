@@ -96,16 +96,17 @@ function addUnitsToRegion(
   map[rk]![playerId] = (map[rk]![playerId] ?? 0) + count;
 }
 
-function removeUnitsFromTerritory(
+function removeUnitsDetailed(
   state: GameState,
   territoryId: string,
   playerId: string,
   count: number,
-): number {
+): { units: number; warchief: number } {
   const t = state.territories[territoryId];
-  if (!t || count <= 0) return 0;
+  if (!t || count <= 0) return { units: 0, warchief: 0 };
   let remaining = count;
-  let removed = 0;
+  let units = 0;
+  let warchief = 0;
 
   // Remove standard warriors first, then warchief if needed
   for (const rk of t.memberRegions) {
@@ -116,7 +117,7 @@ function removeUnitsFromTerritory(
       state.regionUnits[rk]![playerId] = have - take;
       if (state.regionUnits[rk]![playerId] === 0) delete state.regionUnits[rk]![playerId];
       remaining -= take;
-      removed += take;
+      units += take;
     }
   }
   for (const rk of t.memberRegions) {
@@ -127,10 +128,28 @@ function removeUnitsFromTerritory(
       state.regionWarchief[rk]![playerId] = have - take;
       if (state.regionWarchief[rk]![playerId] === 0) delete state.regionWarchief[rk]![playerId];
       remaining -= take;
-      removed += take;
+      warchief += take;
     }
   }
-  return removed;
+  return { units, warchief };
+}
+
+function removeUnitsFromTerritory(
+  state: GameState,
+  territoryId: string,
+  playerId: string,
+  count: number,
+): number {
+  const res = removeUnitsDetailed(state, territoryId, playerId, count);
+  return res.units + res.warchief;
+}
+
+function getPlayerWarchiefCount(state: GameState, playerId: string): number {
+  let total = 0;
+  for (const t of Object.values(state.territories)) {
+    total += t.warchief[playerId] ?? 0;
+  }
+  return total;
 }
 
 /**
@@ -331,6 +350,9 @@ export function createGame(
   players.forEach((p, idx) => {
     const startUnits = CLANS[p.clanId].startingUnits;
     addUnitsToRegion(state, startRegionKeys[idx]!, p.id, startUnits);
+    if (CLANS[p.clanId].hasWarchief) {
+      addUnitsToRegion(state, startRegionKeys[idx]!, p.id, 1, true);
+    }
   });
 
   refreshBoard(state);
@@ -1247,8 +1269,8 @@ function startBattle(
     defenderUnits = t.units[defenderId] ?? 0;
     defenderWarchief = t.warchief[defenderId] ?? 0;
     const defPlayer = getPlayer(state, defenderId);
-    // Bear Clan (Kaija, the Armored Bear): +1 Combat Strength defending!
-    const kaijaDefBonus = defPlayer.clanId === 'bear' ? 1 : 0;
+    // Bear Clan (Kaija, the Armored Bear): +1 Combat Strength when defending with Kaija present!
+    const kaijaDefBonus = defPlayer.clanId === 'bear' && defenderWarchief > 0 ? 1 : 0;
     defenderBonus = getDefenseBonus(state, territoryId, defenderId) + kaijaDefBonus;
   }
 
@@ -1639,6 +1661,10 @@ export function dispatchCommand(currentState: GameState, command: GameCommand): 
         const pl = getPlayer(state, command.playerId);
         const t = state.territories[command.territoryId]!;
         addUnitsToRegion(state, t.memberRegions[0]!, pl.id, prompt.amount);
+        if (CLANS[pl.clanId].hasWarchief && getPlayerWarchiefCount(state, pl.id) === 0) {
+          addUnitsToRegion(state, t.memberRegions[0]!, pl.id, 1, true);
+          addLog(state, `${pl.name} deployed Kaija, the Armored Bear!`, pl.id);
+        }
         refreshBoard(state);
         addLog(state, `${pl.name} deployed ${prompt.amount} starting warriors in ${t.name}.`, pl.id);
         state.pendingPrompt = null;
@@ -1713,6 +1739,10 @@ export function dispatchCommand(currentState: GameState, command: GameCommand): 
         const bonus = hasCamp ? 1 : 0;
         const actual = Math.min(player.reserveUnits, 1 + bonus);
         addUnitsToRegion(state, t.memberRegions[0]!, player.id, actual);
+        if (CLANS[player.clanId].hasWarchief && getPlayerWarchiefCount(state, player.id) === 0) {
+          addUnitsToRegion(state, t.memberRegions[0]!, player.id, 1, true);
+          addLog(state, `${player.name} rallied Kaija back to the battlefield!`, player.id);
+        }
         player.reserveUnits -= actual;
         refreshBoard(state);
         addLog(state, `${player.name} recruited ${actual} unit(s)${hasCamp ? ' (Training Camp bonus)' : ''}.`, player.id);
@@ -1749,13 +1779,15 @@ export function dispatchCommand(currentState: GameState, command: GameCommand): 
           pair.destinationRegionKey && toT.memberRegions.includes(pair.destinationRegionKey)
             ? pair.destinationRegionKey
             : toT.memberRegions[0]!;
-        const moved = removeUnitsFromTerritory(state, fromT.id, command.playerId, count);
-        addUnitsToRegion(state, targetRk, command.playerId, moved);
+        const { units: movedUnits, warchief: movedChiefs } = removeUnitsDetailed(state, fromT.id, command.playerId, count);
+        const moved = movedUnits + movedChiefs;
+        if (movedUnits > 0) addUnitsToRegion(state, targetRk, command.playerId, movedUnits, false);
+        if (movedChiefs > 0) addUnitsToRegion(state, targetRk, command.playerId, movedChiefs, true);
         refreshBoard(state);
 
         const updatedTo = state.territories[findTerritoryIdForRegionKey(state.territories, targetRk)!]!;
-        const enemyPlayer = Object.keys(updatedTo.units).find(
-          (pid) => pid !== command.playerId && (updatedTo.units[pid] ?? 0) > 0,
+        const enemyPlayer = Object.keys({ ...updatedTo.units, ...updatedTo.warchief }).find(
+          (pid) => pid !== command.playerId && ((updatedTo.units[pid] ?? 0) > 0 || (updatedTo.warchief[pid] ?? 0) > 0),
         );
         const creatureId = updatedTo.creatureId;
 
@@ -1941,6 +1973,10 @@ export function dispatchCommand(currentState: GameState, command: GameCommand): 
         const pl = getPlayer(state, command.playerId);
         const t = state.territories[command.territoryId]!;
         addUnitsToRegion(state, t.memberRegions[0]!, pl.id, prompt.amount);
+        if (CLANS[pl.clanId].hasWarchief && getPlayerWarchiefCount(state, pl.id) === 0) {
+          addUnitsToRegion(state, t.memberRegions[0]!, pl.id, 1, true);
+          addLog(state, `${pl.name} deployed Kaija, the Armored Bear!`, pl.id);
+        }
         pl.reserveUnits -= prompt.amount;
         refreshBoard(state);
         addLog(state, `${pl.name} placed ${prompt.amount} consolation units on a neutral territory.`, pl.id);

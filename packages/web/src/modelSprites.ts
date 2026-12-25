@@ -55,7 +55,7 @@ function renderGlbToDataUrl(modelId: string, tintHex?: string): Promise<string |
       new Promise<string | null>((resolve) => {
         const loader = new GLTFLoader();
         loader.load(
-          assetUrl(`/models/${modelId}.glb`),
+          assetUrl(`/models/${modelId}.glb?v=20261224-r30-islands-kaija`),
           (gltf) => {
             try {
               const ctx = ensureRenderer();
@@ -68,9 +68,9 @@ function renderGlbToDataUrl(modelId: string, tintHex?: string): Promise<string |
                   if ((obj as THREE.Mesh).isMesh) {
                     const m = obj as THREE.Mesh;
                     const mat = (m.material as THREE.MeshStandardMaterial).clone();
-                    // Re-tint tunic/cloak/base rim for each Viking clan while preserving skin/steel/gold!
+                    // Re-tint clan tunic/cloak/shield via material name OR legacy hexes while preserving skin/steel/gold!
                     const hex = mat.color.getHex();
-                    if (hex === 0x9a3412 || hex === 0x7c2d12 || hex === 0x56693d || (modelId === 'viking_warrior' && meshIdx === 2)) {
+                    if (mat.name === 'clan_tint' || hex === 0x9a3412 || hex === 0x7c2d12 || hex === 0x56693d || (modelId === 'viking_warrior' && meshIdx === 2)) {
                       mat.color.copy(tint);
                     }
                     m.material = mat;

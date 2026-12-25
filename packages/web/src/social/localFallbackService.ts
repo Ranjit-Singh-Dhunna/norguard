@@ -118,7 +118,7 @@ export function createLocalSocialProvider(): SocialProvider {
         acc = {
           id: makeId(),
           email: cleanEmail,
-          displayName: cleanEmail.split('@')[0]!,
+          displayName: 'New Viking',
           avatarColor: pickColor(cleanEmail),
           needsNameSetup: true,
         };

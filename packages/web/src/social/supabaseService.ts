@@ -272,7 +272,7 @@ export function createSupabaseSocialProvider(supabaseUrl: string, anonKey: strin
       isFreshName = !session.user.user_metadata?.onboarded && !session.user.user_metadata?.display_name;
     } else {
       const email = (session.user.email ?? '').toLowerCase();
-      const displayName = session.user.user_metadata?.display_name || email.split('@')[0] || 'Player';
+      const displayName = session.user.user_metadata?.display_name || 'New Viking';
       const created = await restFetch<Array<{ id: string; email: string; display_name: string; avatar_color?: string }>>(
         'profiles',
         {

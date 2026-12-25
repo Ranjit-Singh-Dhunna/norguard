@@ -122,13 +122,13 @@ export function DiceRoller3D({
             <span className="ng-dice-sub">AXES</span>
           </div>
 
-          {/* Face 3: 3 Axes (Critical!) */}
+          {/* Face 3: 3 Axes */}
           <div className="ng-dice-face axe-crit" style={faceStyle(`rotateX(90deg) translateZ(${half}px)`)}>
             <div className="ng-dice-emblem">
               <span className="ng-dice-num">3</span>
               <AxeIcon size={iconSize} color="#7a4202" />
             </div>
-            <span className="ng-dice-sub">CRIT</span>
+            <span className="ng-dice-sub">AXES</span>
           </div>
 
           {/* Face 4: 1 Skull */}

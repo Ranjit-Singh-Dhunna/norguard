@@ -125,60 +125,113 @@ export class SceneParticles {
     this.smokeSources = sources;
   }
 
-  /** Dramatic splash ring + spray droplets when a new map tile drops into the fjord! */
+  /**
+   * Natural physical tile-arrival splash & coastal mist FX (NO basic expanding circle ring!):
+   * - Staggered water droplets arcing outward like real displaced sea spray
+   * - Soft rolling low-poly sea-mist puffs blooming around the shoreline footprint
+   */
   spawnTileSplash(x: number, y: number, z: number) {
-    const ringMat = new THREE.MeshBasicMaterial({
-      color: 0xf0fbff,
+    const dropMat = new THREE.MeshBasicMaterial({ color: 0xe3f4fb, transparent: true, opacity: 0.85 });
+    const mistMat = new THREE.MeshStandardMaterial({
+      color: 0xdff0f7,
+      roughness: 1,
       transparent: true,
-      opacity: 0.92,
-      side: THREE.DoubleSide,
+      opacity: 0.42,
+      flatShading: true,
     });
-    const ring = new THREE.Mesh(new THREE.RingGeometry(0.9, 1.25, 28), ringMat);
-    ring.rotation.x = -Math.PI / 2;
-    ring.position.set(x, y + 0.05, z);
-    this.root.add(ring);
-    this.rings.push({ mesh: ring, life: 0, maxLife: 0.95, maxScale: 2.35 });
-
-    const dropMat = new THREE.MeshBasicMaterial({ color: 0xe6f8ff, transparent: true, opacity: 0.92 });
-    for (let i = 0; i < 18; i++) {
-      const a = (i / 18) * Math.PI * 2 + Math.random() * 0.25;
-      const spd = 1.6 + Math.random() * 1.4;
+    // Irregular natural spray arcs along all 4 sides of the dropped tile
+    for (let i = 0; i < 26; i++) {
+      const a = (i / 26) * Math.PI * 2 + (Math.random() - 0.5) * 0.3;
+      const spd = 1.1 + Math.random() * 1.45;
+      const dist = 1.0 + Math.random() * 0.32;
       const m = new THREE.Mesh(this.dotGeo, dropMat.clone());
-      m.position.set(x + Math.cos(a) * 1.15, y + 0.12, z + Math.sin(a) * 1.15);
+      m.position.set(x + Math.cos(a) * dist, y + 0.08, z + Math.sin(a) * dist);
       this.root.add(m);
       this.bursts.push({
         mesh: m,
-        vel: new THREE.Vector3(Math.cos(a) * spd, 2.2 + Math.random() * 1.6, Math.sin(a) * spd),
+        vel: new THREE.Vector3(Math.cos(a) * spd, 1.3 + Math.random() * 1.7, Math.sin(a) * spd),
         life: 0,
-        maxLife: 0.65 + Math.random() * 0.3,
-        gravity: 6.8,
-        scaleStart: 1.2,
-        scaleEnd: 0.2,
+        maxLife: 1.1 + Math.random() * 0.85,
+        gravity: 4.2,
+        scaleStart: 0.7 + Math.random() * 0.7,
+        scaleEnd: 0.14,
+      });
+    }
+    // Soft billowing sea-spray mist rolling gently outward & dissipating over ~2.4s
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2 + Math.random() * 0.4;
+      const r = 1.15 + Math.random() * 0.35;
+      const m = new THREE.Mesh(this.puffGeo, mistMat.clone());
+      m.position.set(x + Math.cos(a) * r, y + 0.08, z + Math.sin(a) * r);
+      this.root.add(m);
+      this.bursts.push({
+        mesh: m,
+        vel: new THREE.Vector3(Math.cos(a) * (0.45 + Math.random() * 0.35), 0.18 + Math.random() * 0.25, Math.sin(a) * (0.45 + Math.random() * 0.35)),
+        life: 0,
+        maxLife: 1.9 + Math.random() * 0.8,
+        gravity: -0.04,
+        scaleStart: 0.9,
+        scaleEnd: 3.1,
       });
     }
   }
 
-  /** Puff of warm golden construction dust when a building pops into its slot! */
-  spawnBuildDust(x: number, y: number, z: number) {
-    const mat = new THREE.MeshStandardMaterial({
-      color: 0xf2e4c9,
-      roughness: 0.95,
+  /** Realistic wood-chip & stone-dust bursts at the active construction elevation! */
+  spawnBuildDust(x: number, y: number, z: number, count = 12) {
+    const dustMat = new THREE.MeshStandardMaterial({
+      color: 0xe6d6bc,
+      roughness: 0.96,
       transparent: true,
-      opacity: 0.85,
+      opacity: 0.65,
     });
-    for (let i = 0; i < 10; i++) {
-      const a = (i / 10) * Math.PI * 2 + Math.random() * 0.3;
-      const m = new THREE.Mesh(this.puffGeo, mat.clone());
-      m.position.set(x + Math.cos(a) * 0.22, y + 0.12, z + Math.sin(a) * 0.22);
+    const chipMat = new THREE.MeshStandardMaterial({
+      color: 0x9b6b3e,
+      roughness: 0.85,
+      flatShading: true,
+      transparent: true,
+      opacity: 0.95,
+    });
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * Math.PI * 2 + Math.random() * 0.45;
+      const isChip = i % 3 === 0;
+      const m = new THREE.Mesh(isChip ? this.dotGeo : this.puffGeo, (isChip ? chipMat : dustMat).clone());
+      m.position.set(x + Math.cos(a) * 0.22, y + 0.08, z + Math.sin(a) * 0.22);
       this.root.add(m);
       this.bursts.push({
         mesh: m,
-        vel: new THREE.Vector3(Math.cos(a) * 0.8, 0.7 + Math.random() * 0.7, Math.sin(a) * 0.8),
+        vel: isChip
+          ? new THREE.Vector3(Math.cos(a) * (0.7 + Math.random() * 0.6), 1.1 + Math.random() * 0.9, Math.sin(a) * (0.7 + Math.random() * 0.6))
+          : new THREE.Vector3(Math.cos(a) * 0.35, 0.32 + Math.random() * 0.38, Math.sin(a) * 0.35),
         life: 0,
-        maxLife: 0.65 + Math.random() * 0.35,
-        gravity: -0.4,
-        scaleStart: 0.85,
-        scaleEnd: 2.1,
+        maxLife: isChip ? 0.8 + Math.random() * 0.35 : 1.3 + Math.random() * 0.6,
+        gravity: isChip ? 4.4 : -0.15,
+        scaleStart: isChip ? 0.65 : 0.75,
+        scaleEnd: isChip ? 0.2 : 2.1,
+      });
+    }
+  }
+
+  /** Soft turf/dust kick-up for walking steps, jumps, recruits & monster landings */
+  spawnFootstepDust(x: number, y: number, z: number, colorHex = 0xd8cdb4, count = 6) {
+    const mat = new THREE.MeshStandardMaterial({
+      color: colorHex,
+      roughness: 0.98,
+      transparent: true,
+      opacity: 0.52,
+    });
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const m = new THREE.Mesh(this.puffGeo, mat.clone());
+      m.position.set(x + Math.cos(a) * 0.1, y + 0.04, z + Math.sin(a) * 0.1);
+      this.root.add(m);
+      this.bursts.push({
+        mesh: m,
+        vel: new THREE.Vector3(Math.cos(a) * 0.42, 0.22 + Math.random() * 0.25, Math.sin(a) * 0.42),
+        life: 0,
+        maxLife: 0.85 + Math.random() * 0.45,
+        gravity: 0.12,
+        scaleStart: 0.55,
+        scaleEnd: 1.55,
       });
     }
   }

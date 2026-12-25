@@ -3,61 +3,61 @@
     "id": "food_silo",
     "glb": "/models/food_silo.glb",
     "gltf": "/models/food_silo.gltf",
-    "glbBytes": 64612
+    "glbBytes": 702492
   },
   {
     "id": "woodcutters_hut",
     "glb": "/models/woodcutters_hut.glb",
     "gltf": "/models/woodcutters_hut.gltf",
-    "glbBytes": 58980
+    "glbBytes": 835776
   },
   {
     "id": "training_camp",
     "glb": "/models/training_camp.glb",
     "gltf": "/models/training_camp.gltf",
-    "glbBytes": 35944
+    "glbBytes": 280740
   },
   {
     "id": "defense_tower",
     "glb": "/models/defense_tower.glb",
     "gltf": "/models/defense_tower.gltf",
-    "glbBytes": 34808
+    "glbBytes": 1180540
   },
   {
     "id": "runestone",
     "glb": "/models/runestone.glb",
     "gltf": "/models/runestone.gltf",
-    "glbBytes": 19044
+    "glbBytes": 253444
   },
   {
     "id": "longhouse",
     "glb": "/models/longhouse.glb",
     "gltf": "/models/longhouse.gltf",
-    "glbBytes": 81844
+    "glbBytes": 1364084
   },
   {
     "id": "fortress",
     "glb": "/models/fortress.glb",
     "gltf": "/models/fortress.gltf",
-    "glbBytes": 47852
+    "glbBytes": 1180468
   },
   {
     "id": "altar_of_kings",
     "glb": "/models/altar_of_kings.glb",
     "gltf": "/models/altar_of_kings.gltf",
-    "glbBytes": 48840
+    "glbBytes": 433224
   },
   {
     "id": "forge",
     "glb": "/models/forge.glb",
     "gltf": "/models/forge.gltf",
-    "glbBytes": 29112
+    "glbBytes": 639416
   },
   {
     "id": "menhir",
     "glb": "/models/menhir.glb",
     "gltf": "/models/menhir.gltf",
-    "glbBytes": 27344
+    "glbBytes": 287100
   },
   {
     "id": "viking_warrior",
@@ -75,25 +75,25 @@
     "id": "creature_wolf",
     "glb": "/models/creature_wolf.glb",
     "gltf": "/models/creature_wolf.gltf",
-    "glbBytes": 68680
+    "glbBytes": 182836
   },
   {
     "id": "creature_brown_bear",
     "glb": "/models/creature_brown_bear.glb",
     "gltf": "/models/creature_brown_bear.gltf",
-    "glbBytes": 84076
+    "glbBytes": 195928
   },
   {
     "id": "creature_draugr",
     "glb": "/models/creature_draugr.glb",
     "gltf": "/models/creature_draugr.gltf",
-    "glbBytes": 64464
+    "glbBytes": 110048
   },
   {
     "id": "creature_fallen_valkyrie",
     "glb": "/models/creature_fallen_valkyrie.glb",
     "gltf": "/models/creature_fallen_valkyrie.gltf",
-    "glbBytes": 93744
+    "glbBytes": 94948
   },
   {
     "id": "resource_food",
@@ -111,7 +111,7 @@
     "id": "resource_lore",
     "glb": "/models/resource_lore.glb",
     "gltf": "/models/resource_lore.gltf",
-    "glbBytes": 48144
+    "glbBytes": 37536
   },
   {
     "id": "border_wall_normal",

@@ -30,13 +30,12 @@ import { buildFractalPine } from './scene3d/fractalTrees';
 import { buildCoastalEdgeTrim, buildSculptedCliffGeometry } from './scene3d/islandGeometry';
 import {
   attachBuildingBanner,
-  attachRunicAuraRing,
   createContactShadow,
   enhanceGlbPrototype,
 } from './scene3d/modelEnhancer';
 import { SCENE_MOODS, getMoodForPhase, type SceneMood } from './scene3d/moods';
-import { SceneParticles } from './scene3d/particles';
 import { getProceduralCliffMaps, getProceduralTerrainNormalMap } from './scene3d/proceduralMaterials';
+import { buildArtisanCampfire } from './scene3d/proceduralProps';
 import { createNordicWater, createSkyDome, createVolumetricLightShafts } from './scene3d/shaders';
 
 export interface Board3DViewProps {
@@ -87,7 +86,7 @@ function createTileCanvases(
 ): { colorCanvas: HTMLCanvasElement; bumpCanvas: HTMLCanvasElement; pxPerCell: number } {
   const def = TILES[tileId]!;
   const b = getTileBounds(def);
-  const pxPerCell = 320;
+  const pxPerCell = 512;
   const c = document.createElement('canvas');
   c.width = b.width * pxPerCell;
   c.height = b.height * pxPerCell;
@@ -104,15 +103,15 @@ function createTileCanvases(
   ctx.scale(scale, scale);
   bctx.scale(scale, scale);
 
-  ctx.fillStyle = '#8aa844';
+  ctx.fillStyle = '#6c8738';
   ctx.fillRect(0, 0, b.width * 100, b.height * 100);
 
   const terrainPalette: Record<string, [string, string, string]> = {
-    meadow: ['#a4be58', '#839f3b', '#637e2a'],
-    forest: ['#87a541', '#65852c', '#455f1d'],
-    rocks: ['#a8aa7f', '#878a5f', '#616544'],
-    coast: ['#c2b886', '#8fa85e', '#698540'],
-    snow: ['#ced9db', '#afc2c5', '#879fa3'],
+    meadow: ['#9cb652', '#749236', '#4f6b23'],
+    forest: ['#75943c', '#506f29', '#324b19'],
+    rocks: ['#999f8d', '#737b70', '#4f5750'],
+    coast: ['#d2c38f', '#899f58', '#587138'],
+    snow: ['#dde8ec', '#b6cad2', '#829da9'],
   };
 
   for (const r of def.regions) {
@@ -120,9 +119,9 @@ function createTileCanvases(
     const safeAnchor = r.slot !== 'none' ? getSafeSlotAnchor(r) : { x: r.anchorCell.x * 100 + r.anchorPos.x, y: r.anchorCell.y * 100 + r.anchorPos.y };
     const cx = safeAnchor.x;
     const cy = safeAnchor.y;
-    const grad = ctx.createRadialGradient(cx, cy, 4, cx, cy, 82);
+    const grad = ctx.createRadialGradient(cx, cy, 4, cx, cy, 86);
     grad.addColorStop(0, light);
-    grad.addColorStop(0.65, mid);
+    grad.addColorStop(0.58, mid);
     grad.addColorStop(1, dark);
 
     const p2d = new Path2D(
@@ -133,53 +132,116 @@ function createTileCanvases(
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, b.width * 100, b.height * 100);
 
-    // Rich organic grass tufts, soil mottling & rocky pebbles
-    const baseSeed = tileId.length * 37 + r.id.charCodeAt(0) * 19;
-    for (let i = 0; i < 160; i++) {
+    // Rich painterly dappled foliage / heather / scree / snowdrift mottling
+    const baseSeed = tileId.length * 43 + r.id.charCodeAt(0) * 29;
+    for (let i = 0; i < 18; i++) {
+      const bx = seeded(baseSeed + 900 + i * 7.1) * b.width * 100;
+      const by = seeded(baseSeed + 900 + i * 11.3) * b.height * 100;
+      const br = 10 + seeded(baseSeed + 900 + i * 3.7) * 18;
+      const bg = ctx.createRadialGradient(bx, by, 1, bx, by, br);
+      if (r.terrain === 'snow') {
+        bg.addColorStop(0, i % 2 === 0 ? 'rgba(245,250,252,0.28)' : 'rgba(110,145,162,0.18)');
+        bg.addColorStop(1, 'rgba(0,0,0,0)');
+      } else if (r.terrain === 'rocks') {
+        bg.addColorStop(0, i % 2 === 0 ? 'rgba(215,218,200,0.22)' : 'rgba(42,50,48,0.22)');
+        bg.addColorStop(1, 'rgba(0,0,0,0)');
+      } else {
+        bg.addColorStop(
+          0,
+          i % 3 === 0
+            ? 'rgba(205, 224, 128, 0.22)'
+            : i % 3 === 1
+              ? 'rgba(38, 66, 20, 0.2)'
+              : 'rgba(148, 124, 72, 0.14)',
+        );
+        bg.addColorStop(1, 'rgba(0,0,0,0)');
+      }
+      ctx.fillStyle = bg;
+      ctx.beginPath();
+      ctx.arc(bx, by, br, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Subtle worn dirt footpath curving toward dedicated building pads
+    if (r.slot !== 'none') {
+      const px = r.anchorCell.x * 100 + 50;
+      const py = r.anchorCell.y * 100 + 50;
+      ctx.strokeStyle = r.terrain === 'snow' ? 'rgba(148,163,172,0.34)' : 'rgba(138,118,78,0.34)';
+      ctx.lineWidth = 4.6;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.quadraticCurveTo((cx + px) / 2 + (seeded(baseSeed) - 0.5) * 14, (cy + py) / 2 + (seeded(baseSeed + 5) - 0.5) * 14, px, py);
+      ctx.stroke();
+      bctx.strokeStyle = '#6b6b6b';
+      bctx.lineWidth = 4.8;
+      bctx.beginPath();
+      bctx.moveTo(cx, cy);
+      bctx.lineTo(px, py);
+      bctx.stroke();
+    }
+
+    // Micro pebbles, mossy grain & fallen pine needles
+    for (let i = 0; i < 240; i++) {
       const px = seeded(baseSeed + i * 2.3) * b.width * 100;
       const py = seeded(baseSeed + i * 5.7) * b.height * 100;
-      const rad = 0.8 + seeded(baseSeed + i * 9.1) * 4.2;
+      const rad = 0.65 + seeded(baseSeed + i * 9.1) * 3.4;
       if (r.terrain === 'rocks' || r.terrain === 'snow') {
-        ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.16)' : 'rgba(40,45,35,0.16)';
+        ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.18)' : 'rgba(32,40,44,0.18)';
         ctx.fillRect(px, py, rad * 1.4, rad);
-        bctx.fillStyle = i % 2 === 0 ? '#a8a8a8' : '#606060';
+        bctx.fillStyle = i % 2 === 0 ? '#b2b2b2' : '#585858';
         bctx.fillRect(px, py, rad * 1.4, rad);
       } else {
         ctx.fillStyle =
-          i % 3 === 0
-            ? 'rgba(235, 245, 175, 0.22)'
-            : i % 3 === 1
-              ? 'rgba(56, 84, 24, 0.18)'
-              : 'rgba(130, 110, 62, 0.11)';
+          i % 4 === 0
+            ? 'rgba(232, 240, 165, 0.22)'
+            : i % 4 === 1
+              ? 'rgba(42, 70, 20, 0.2)'
+              : i % 4 === 2
+                ? 'rgba(130, 108, 60, 0.14)'
+                : 'rgba(244, 240, 218, 0.18)';
         ctx.beginPath();
-        ctx.ellipse(px, py, rad * 1.3, rad * 0.7, seeded(i) * Math.PI, 0, Math.PI * 2);
+        ctx.ellipse(px, py, rad * 1.25, rad * 0.68, seeded(i) * Math.PI, 0, Math.PI * 2);
         ctx.fill();
-        bctx.fillStyle = i % 2 === 0 ? '#9c9c9c' : '#686868';
+        bctx.fillStyle = i % 2 === 0 ? '#a4a4a4' : '#626262';
         bctx.beginPath();
-        bctx.arc(px, py, rad * 0.9, 0, Math.PI * 2);
+        bctx.arc(px, py, rad * 0.85, 0, Math.PI * 2);
         bctx.fill();
       }
     }
 
-    // Subtle tiny grass blade clusters
+    // Crisp micro grass blades & tiny scattered Nordic wildflowers
     if (r.terrain === 'meadow' || r.terrain === 'forest' || r.terrain === 'coast') {
-      ctx.strokeStyle = 'rgba(42, 72, 18, 0.34)';
-      ctx.lineWidth = 0.75;
-      for (let i = 0; i < 42; i++) {
+      ctx.strokeStyle = 'rgba(32, 60, 14, 0.42)';
+      ctx.lineWidth = 0.72;
+      for (let i = 0; i < 64; i++) {
         const gx = seeded(baseSeed + 500 + i * 3.9) * b.width * 100;
         const gy = seeded(baseSeed + 500 + i * 8.1) * b.height * 100;
         ctx.beginPath();
         ctx.moveTo(gx, gy);
-        ctx.lineTo(gx - 1.2, gy - 3);
+        ctx.lineTo(gx - 1.2, gy - 2.9);
         ctx.moveTo(gx, gy);
-        ctx.lineTo(gx + 1.3, gy - 2.8);
+        ctx.lineTo(gx + 1.1, gy - 2.7);
+        ctx.moveTo(gx, gy);
+        ctx.lineTo(gx + 0.1, gy - 3.3);
         ctx.stroke();
+      }
+      for (let f = 0; f < 14; f++) {
+        const fx = seeded(baseSeed + 1200 + f * 6.3) * b.width * 100;
+        const fy = seeded(baseSeed + 1200 + f * 9.7) * b.height * 100;
+        ctx.fillStyle = f % 3 === 0 ? 'rgba(255,244,185,0.68)' : f % 3 === 1 ? 'rgba(248,250,252,0.65)' : 'rgba(235,195,120,0.52)';
+        ctx.beginPath();
+        ctx.arc(fx, fy, 0.75 + seeded(f) * 0.4, 0, Math.PI * 2);
+        ctx.fill();
       }
     }
 
-    // Dark recessed vignette along region interior edges for carved depth
-    ctx.strokeStyle = 'rgba(28, 38, 16, 0.26)';
-    ctx.lineWidth = 5;
+    // Soft ambient-occlusion shadow hugging interior region borders
+    ctx.strokeStyle = 'rgba(20, 32, 16, 0.34)';
+    ctx.lineWidth = 6.2;
+    ctx.stroke(p2d);
+    ctx.strokeStyle = 'rgba(235, 240, 200, 0.1)';
+    ctx.lineWidth = 1.6;
     ctx.stroke(p2d);
 
     const hl = highlightColors[r.id];
@@ -187,7 +249,6 @@ function createTileCanvases(
       ctx.fillStyle = hl;
       ctx.fill(p2d);
     }
-    // Luminous inner shoreline glow for clicked waterflow/flood-fill territory selection!
     if (floodBorderRegions?.has(r.id)) {
       ctx.strokeStyle = floodBorderColor ?? 'rgba(125, 211, 252, 0.9)';
       ctx.lineWidth = 4.5;
@@ -195,16 +256,16 @@ function createTileCanvases(
     }
     ctx.restore();
 
-    // Dedicated recessed building pad with carved inner drop shadow (guaranteed strictly inside border!)
+    // Carved flagstone building pad (dressed masonry cobbles with recessed inner bevel!)
     if (r.slot !== 'none') {
       ctx.save();
       ctx.translate(cx, cy);
       bctx.save();
       bctx.translate(cx, cy);
-      if (r.slot === 'large') {
-        const s = 12.6;
-        const o = 5.2;
-        const drawOct = (c2: CanvasRenderingContext2D) => {
+      const drawPad = (c2: CanvasRenderingContext2D, padScale = 1) => {
+        if (r.slot === 'large') {
+          const s = 12.8 * padScale;
+          const o = 5.3 * padScale;
           c2.beginPath();
           c2.moveTo(-o, -s);
           c2.lineTo(o, -s);
@@ -215,34 +276,69 @@ function createTileCanvases(
           c2.lineTo(-s, o);
           c2.lineTo(-s, -o);
           c2.closePath();
-        };
-        drawOct(ctx);
-        ctx.fillStyle = 'rgba(226, 216, 180, 0.9)';
-        ctx.fill();
-        ctx.lineWidth = 1.9;
-        ctx.strokeStyle = '#3c422c';
-        ctx.stroke();
-        drawOct(bctx);
-        bctx.fillStyle = '#484848';
-        bctx.fill();
-      } else {
-        const s = 9.8;
-        ctx.fillStyle = 'rgba(226, 216, 180, 0.9)';
-        ctx.fillRect(-s, -s, s * 2, s * 2);
-        ctx.lineWidth = 1.9;
-        ctx.strokeStyle = '#3c422c';
-        ctx.strokeRect(-s, -s, s * 2, s * 2);
-        bctx.fillStyle = '#484848';
-        bctx.fillRect(-s, -s, s * 2, s * 2);
-        if (r.slot === 'small-stone') {
-          ctx.fillStyle = '#334155';
-          ctx.beginPath();
-          ctx.moveTo(0, -4.8);
-          ctx.lineTo(4.2, 3.8);
-          ctx.lineTo(-4.2, 3.8);
-          ctx.closePath();
-          ctx.fill();
+        } else {
+          const s = 10.0 * padScale;
+          c2.beginPath();
+          c2.roundRect(-s, -s, s * 2, s * 2, 1.8 * padScale);
         }
+      };
+
+      // Soft outer earth shadow rim
+      drawPad(ctx, 1.12);
+      ctx.fillStyle = 'rgba(28, 36, 20, 0.34)';
+      ctx.fill();
+
+      // Dressed flagstone fill clipped inside pad
+      ctx.save();
+      drawPad(ctx, 1.0);
+      ctx.clip();
+      ctx.fillStyle = r.slot === 'small-stone' ? '#b8c3c9' : '#d6cab0';
+      ctx.fillRect(-16, -16, 32, 32);
+      // Individual ashlar flagstone mortar lines
+      ctx.strokeStyle = 'rgba(62, 60, 48, 0.34)';
+      ctx.lineWidth = 0.7;
+      for (let ry = -12; ry <= 12; ry += 5.5) {
+        ctx.beginPath();
+        ctx.moveTo(-16, ry);
+        ctx.lineTo(16, ry);
+        ctx.stroke();
+        const off = Math.round(ry / 5.5) % 2 === 0 ? 0 : 3.2;
+        for (let rx = -14 + off; rx <= 14; rx += 6.5) {
+          ctx.beginPath();
+          ctx.moveTo(rx, ry);
+          ctx.lineTo(rx, ry + 5.5);
+          ctx.stroke();
+        }
+      }
+      // Subtle radial inner vignette for carved recessed depth
+      const padGrad = ctx.createRadialGradient(0, 0, 2, 0, 0, 14);
+      padGrad.addColorStop(0, 'rgba(255,250,235,0.22)');
+      padGrad.addColorStop(1, 'rgba(42,40,30,0.25)');
+      ctx.fillStyle = padGrad;
+      ctx.fillRect(-16, -16, 32, 32);
+      ctx.restore();
+
+      // Crisp chamfered border stone curb
+      drawPad(ctx, 1.0);
+      ctx.lineWidth = 1.65;
+      ctx.strokeStyle = r.slot === 'small-stone' ? '#334155' : '#4a4734';
+      ctx.stroke();
+
+      drawPad(bctx, 1.0);
+      bctx.fillStyle = '#404040';
+      bctx.fill();
+
+      if (r.slot === 'small-stone') {
+        ctx.fillStyle = '#1e3a4c';
+        ctx.beginPath();
+        ctx.moveTo(0, -5.0);
+        ctx.lineTo(4.4, 3.8);
+        ctx.lineTo(-4.4, 3.8);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = '#7dd3fc';
+        ctx.lineWidth = 0.7;
+        ctx.stroke();
       }
       ctx.restore();
       bctx.restore();
@@ -389,76 +485,32 @@ function build3DDecoration(dec: { kind: string; x: number; y: number; scale?: nu
     return g;
   }
 
-  if (dec.kind === 'cave') {
-    const mound = new THREE.Mesh(
-      new THREE.DodecahedronGeometry(0.24, 0),
-      new THREE.MeshStandardMaterial({ color: 0x576348, roughness: 0.92 }),
-    );
-    mound.position.y = 0.1;
-    mound.scale.set(1.25, 0.92, 0.95);
-    cast(mound);
-    const dark = new THREE.Mesh(
-      new THREE.BoxGeometry(0.18, 0.18, 0.12),
-      new THREE.MeshStandardMaterial({ color: 0x16110e, roughness: 1 }),
-    );
-    dark.position.set(0, 0.08, 0.17);
-    g.add(dark);
-    const ember = new THREE.Mesh(
-      new THREE.SphereGeometry(0.045, 8, 8),
-      new THREE.MeshStandardMaterial({
-        color: 0xffb36b,
-        emissive: 0xff6200,
-        emissiveIntensity: 2.6,
-        toneMapped: false,
-      }),
-    );
-    ember.position.set(0, 0.05, 0.18);
-    g.add(ember);
-    return g;
+  if (dec.kind === 'cave' || dec.kind === 'ruin') {
+    // Both old blocky stone arch (`ruin`) & basic `cave` now use the brand-new sculpted Blender `cave.glb`!
+    const holder = new THREE.Group();
+    loadGlbPrototype('cave').then((proto) => {
+      const cave = proto.clone(true);
+      const box = new THREE.Box3().setFromObject(cave);
+      const sz = box.getSize(new THREE.Vector3());
+      const center = box.getCenter(new THREE.Vector3());
+      const sc = 0.68 / Math.max(sz.x, sz.z, 0.01);
+      cave.scale.setScalar(sc);
+      cave.position.set(-center.x * sc, -box.min.y * sc, -center.z * sc);
+      cave.traverse((ch) => {
+        if ((ch as THREE.Mesh).isMesh) {
+          ch.castShadow = true;
+          ch.receiveShadow = true;
+        }
+      });
+      holder.add(cave);
+    }).catch(() => {});
+    return holder;
   }
 
   if (dec.kind === 'campfire') {
-    const ring = new THREE.Mesh(
-      new THREE.TorusGeometry(0.09, 0.025, 6, 10),
-      new THREE.MeshStandardMaterial({ color: 0x6b7280, roughness: 0.9 }),
-    );
-    ring.rotation.x = Math.PI / 2;
-    ring.position.y = 0.02;
-    cast(ring);
-    const flame = new THREE.Mesh(
-      new THREE.ConeGeometry(0.065, 0.16, 6),
-      new THREE.MeshStandardMaterial({
-        color: 0xffe48f,
-        emissive: 0xff8c1a,
-        emissiveIntensity: 2.8,
-        toneMapped: false,
-      }),
-    );
-    flame.position.y = 0.09;
-    flame.userData.flicker = true;
-    g.add(flame);
-    return g;
-  }
-
-  if (dec.kind === 'ruin') {
-    const p1 = new THREE.Mesh(
-      new THREE.BoxGeometry(0.08, 0.24, 0.08),
-      new THREE.MeshStandardMaterial({ color: 0x82909c, roughness: 0.85 }),
-    );
-    p1.position.set(-0.1, 0.12, 0);
-    cast(p1);
-    const p2 = new THREE.Mesh(
-      new THREE.BoxGeometry(0.08, 0.28, 0.08),
-      new THREE.MeshStandardMaterial({ color: 0x6f7c88, roughness: 0.85 }),
-    );
-    p2.position.set(0.1, 0.14, 0);
-    cast(p2);
-    const lintel = new THREE.Mesh(
-      new THREE.BoxGeometry(0.32, 0.065, 0.1),
-      new THREE.MeshStandardMaterial({ color: 0x9aa6b2, roughness: 0.82 }),
-    );
-    lintel.position.y = 0.28;
-    cast(lintel);
+    const cf = buildArtisanCampfire();
+    cf.scale.setScalar(0.55);
+    g.add(cf);
     return g;
   }
 
@@ -529,15 +581,16 @@ function build3DPointerBeacon(color: number, x: number, y: number, z: number): {
 const glbCache = new Map<string, Promise<THREE.Group>>();
 const sharedLoader = new GLTFLoader();
 
+const MODEL_REV = '20261224-r30-islands-kaija';
 function loadGlbPrototype(modelId: string): Promise<THREE.Group> {
   let p = glbCache.get(modelId);
   if (!p) {
     p = new Promise<THREE.Group>((resolve, reject) => {
       sharedLoader.load(
-        assetUrl(`/models/${modelId}.glb`),
+        assetUrl(`/models/${modelId}.glb?v=${MODEL_REV}`),
         (gltf) => {
-          // Keep Runestone, Menhir, and Altar of Kings in their exact original look per user request!
-          if (modelId !== 'runestone' && modelId !== 'menhir' && modelId !== 'altar_of_kings') {
+          // Keep Menhir & Altar of Kings in their exact look; enhance & clamp emissives on all other models!
+          if (modelId !== 'menhir' && modelId !== 'altar_of_kings') {
             enhanceGlbPrototype(modelId, gltf.scene);
           }
           resolve(gltf.scene);
@@ -601,34 +654,52 @@ function attach3DBorderWalls(
   const b = getTileBounds(def);
 
   const wallJobs: Array<{ kind: 'normal' | 'rough'; x: number; y: number; angle: number; len: number }> = [];
+  const junctions = new Map<string, { kind: 'normal' | 'rough'; x: number; y: number }>();
+  const addJunction = (kind: 'normal' | 'rough', x: number, y: number) => {
+    const k = `${kind}:${Math.round(x / 3)},${Math.round(y / 3)}`;
+    if (!junctions.has(k)) junctions.set(k, { kind, x, y });
+  };
 
   for (const br of def.internalBorders) {
     if (!br.svgPath) continue;
     const kind: 'normal' | 'rough' = br.type === 'normal' ? 'normal' : 'rough';
-    const segs = samplePathSegments(br.svgPath, kind === 'rough' ? 24 : 26);
-    for (const s of segs) wallJobs.push({ kind, ...s });
+    const segs = samplePathSegments(br.svgPath, kind === 'rough' ? 22 : 24);
+    for (const s of segs) {
+      wallJobs.push({ kind, ...s });
+      const hx = Math.cos(s.angle) * (s.len * 0.5);
+      const hy = Math.sin(s.angle) * (s.len * 0.5);
+      addJunction(kind, s.x - hx, s.y - hy);
+      addJunction(kind, s.x + hx, s.y + hy);
+    }
   }
   for (const e of def.edges) {
     if (!e.outerBorder) continue;
     const kind: 'normal' | 'rough' = e.outerBorder === 'normal' ? 'normal' : 'rough';
     const x0 = e.cell.x * 100;
     const y0 = e.cell.y * 100;
+    // Extend past 0..100 so adjacent tile borders meet seamlessly with ZERO gaps!
     const d =
       e.dir === 'N'
-        ? `M ${x0 + 4} ${y0 + 3.5} L ${x0 + 96} ${y0 + 3.5}`
+        ? `M ${x0 - 2} ${y0 + 3.2} L ${x0 + 102} ${y0 + 3.2}`
         : e.dir === 'E'
-          ? `M ${x0 + 96.5} ${y0 + 4} L ${x0 + 96.5} ${y0 + 96}`
+          ? `M ${x0 + 96.8} ${y0 - 2} L ${x0 + 96.8} ${y0 + 102}`
           : e.dir === 'S'
-            ? `M ${x0 + 4} ${y0 + 96.5} L ${x0 + 96} ${y0 + 96.5}`
-            : `M ${x0 + 3.5} ${y0 + 4} L ${x0 + 3.5} ${y0 + 96}`;
-    const segs = samplePathSegments(d, kind === 'rough' ? 24 : 26);
-    for (const s of segs) wallJobs.push({ kind, ...s });
+            ? `M ${x0 - 2} ${y0 + 96.8} L ${x0 + 102} ${y0 + 96.8}`
+            : `M ${x0 + 3.2} ${y0 - 2} L ${x0 + 3.2} ${y0 + 102}`;
+    const segs = samplePathSegments(d, kind === 'rough' ? 22 : 24);
+    for (const s of segs) {
+      wallJobs.push({ kind, ...s });
+      const hx = Math.cos(s.angle) * (s.len * 0.5);
+      const hy = Math.sin(s.angle) * (s.len * 0.5);
+      addJunction(kind, s.x - hx, s.y - hy);
+      addJunction(kind, s.x + hx, s.y + hy);
+    }
   }
   if (wallJobs.length === 0) return;
 
   const needNormal = wallJobs.some((w) => w.kind === 'normal');
   const needRough = wallJobs.some((w) => w.kind === 'rough');
-  // Switched visuals per user request: `normal` (1pt) renders the stone ridge model, `rough` (2pts) renders the wood/fieldstone fence model!
+  // Swapped to match production `main`: `normal` (1pt) renders the fjord rock ridge (`border_wall_rough`), `rough` (2pt) renders the fortified stone+walnut bastion wall (`border_wall_normal`)!
   Promise.all([
     needNormal ? loadGlbPrototype('border_wall_rough') : Promise.resolve(null),
     needRough ? loadGlbPrototype('border_wall_normal') : Promise.resolve(null),
@@ -638,10 +709,11 @@ function attach3DBorderWalls(
       const proto = w.kind === 'rough' ? roughProto : normalProto;
       if (!proto) continue;
       const seg = proto.clone(true);
-      const worldLen = (w.len / 100) * CELL_SIZE * 0.98;
-      const sx = (worldLen / 0.54) * scaleMult;
-      const sy = (w.kind === 'rough' ? 1.0 : 0.95) * scaleMult;
-      const sz = (w.kind === 'rough' ? 1.05 : 0.95) * scaleMult;
+      // Production-true proportions: low natural rock ridge (1pt) vs taller craftsman bastion wall (2pt)!
+      const worldLen = (w.len / 100) * CELL_SIZE * 1.18;
+      const sx = (worldLen / 0.58) * scaleMult;
+      const sy = (w.kind === 'rough' ? 1.12 : 0.86) * scaleMult;
+      const sz = (w.kind === 'rough' ? 1.06 : 0.90) * scaleMult;
       seg.scale.set(sx, sy, sz);
       seg.position.set(
         (w.x / 100 - b.width / 2) * CELL_SIZE,
@@ -656,6 +728,28 @@ function attach3DBorderWalls(
         }
       });
       tileGroup.add(seg);
+    }
+
+    // Matching corner junction capstones (basalt rock for 1pt ridge, walnut bastion pillar for 2pt wall!)
+    const rockPostMat = new THREE.MeshStandardMaterial({ color: 0x525d66, roughness: 0.9, flatShading: true });
+    const bastionPostMat = new THREE.MeshStandardMaterial({ color: 0x6e4326, roughness: 0.82, flatShading: true });
+    for (const j of junctions.values()) {
+      const isRough = j.kind === 'rough';
+      const post = new THREE.Mesh(
+        isRough
+          ? new THREE.BoxGeometry(0.088 * scaleMult, 0.30 * scaleMult, 0.088 * scaleMult)
+          : new THREE.DodecahedronGeometry(0.086 * scaleMult, 0),
+        isRough ? bastionPostMat : rockPostMat,
+      );
+      post.position.set(
+        (j.x / 100 - b.width / 2) * CELL_SIZE,
+        topY + (isRough ? 0.145 : 0.075) * scaleMult,
+        (j.y / 100 - b.height / 2) * CELL_SIZE,
+      );
+      post.rotation.y = seeded(j.x * 3 + j.y * 7) * 0.6;
+      post.castShadow = true;
+      post.receiveShadow = true;
+      tileGroup.add(post);
     }
   });
 }
@@ -841,7 +935,22 @@ export function Board3DView({
   const animatedRefs = useRef<
     Array<{
       obj: THREE.Object3D;
-      mode: 'bob' | 'flicker' | 'ripple' | 'creatureArc' | 'trailFade' | 'tileDrop' | 'popIn' | 'sway' | 'breathe' | 'bannerWave' | 'spinHalo' | 'pulseHalo';
+      mode:
+        | 'bob'
+        | 'flicker'
+        | 'ripple'
+        | 'creatureArc'
+        | 'trailFade'
+        | 'tileDrop'
+        | 'buildCraft'
+        | 'unitMarch'
+        | 'unitRecruit'
+        | 'combatClash'
+        | 'popIn'
+        | 'delayReveal'
+        | 'sway'
+        | 'breathe'
+        | 'bannerWave';
       baseY: number;
       phase: number;
       from?: THREE.Vector3;
@@ -849,8 +958,19 @@ export function Board3DView({
       startedAt?: number;
       duration?: number;
       targetScale?: number;
+      clipPlane?: THREE.Plane;
+      scaffold?: THREE.Group;
+      minWorldY?: number;
+      maxWorldY?: number;
+      lastBurstAt?: number;
+      worldPos?: THREE.Vector3;
+      clashDir?: THREE.Vector3;
+      disc?: THREE.Mesh;
+      fightKind?: 'viking' | 'wolf' | 'brown_bear' | 'draugr' | 'fallen_valkyrie';
+      warriors?: Array<{ root: THREE.Object3D; tx: number; tz: number; rArm?: THREE.Object3D | null; lArm?: THREE.Object3D | null; head?: THREE.Object3D | null; phase: number }>;
     }>
   >([]);
+  const prevUnitWorldRef = useRef<Map<string, { x: number; z: number; count: number }> | null>(null);
   const stateRef = useRef(state);
   stateRef.current = state;
   const clockRef = useRef<THREE.Clock | null>(null);
@@ -864,7 +984,6 @@ export function Board3DView({
   const waterMaskUpdaterRef = useRef<
     ((coords: Array<{ x: number; y: number; w: number; h: number }>, cellSize: number) => void) | null
   >(null);
-  const particlesRef = useRef<SceneParticles | null>(null);
   const targetMoodRef = useRef<SceneMood>(SCENE_MOODS['day']!);
   const [recentClosedIds, setRecentClosedIds] = useState<Set<string>>(new Set());
   const [panMode, setPanMode] = useState(true);
@@ -985,6 +1104,7 @@ export function Board3DView({
     renderer.setSize(host.clientWidth || 800, host.clientHeight || 600);
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.localClippingEnabled = true;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = initialMood.exposure;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -1024,6 +1144,27 @@ export function Board3DView({
       rings: 2,
       samples: 12,
     });
+    // CRITICAL: Hide Sprites, Points, volumetric shafts & ocean during GTAO depth/normal prepass
+    // so round badges NEVER render a dark square quad behind them & sea never gets ghost seams!
+    const origGtaoRender = gtaoPass.render.bind(gtaoPass);
+    gtaoPass.render = (r, wb, rb, dt, ma) => {
+      const hidden: THREE.Object3D[] = [];
+      scene.traverse((o) => {
+        if (!o.visible) return;
+        if (
+          o.userData?.noAO ||
+          o instanceof THREE.Sprite ||
+          o instanceof THREE.Points ||
+          o.name === 'norguard-volumetric-rays' ||
+          o.name === 'nordic-ocean'
+        ) {
+          o.visible = false;
+          hidden.push(o);
+        }
+      });
+      origGtaoRender(r, wb, rb, dt, ma);
+      for (const o of hidden) o.visible = true;
+    };
     composer.addPass(gtaoPass);
 
     const bloomPass = new UnrealBloomPass(
@@ -1099,12 +1240,7 @@ export function Board3DView({
     // 4. Living Nordic Archipelago (Snowy Fjord Mountains, Sea Stacks, Clouds, Flapping Birds & Longships!)
     const livingEnv: AnimatedEnvHandle = buildLivingEnvironment(scene);
 
-    // 5. GPU-Friendly Particle & VFX Manager (Snow/Leaves/Pollen/Embers, Chimney Smoke, Splashes & Sparks!)
-    const particles = new SceneParticles(scene);
-    particlesRef.current = particles;
-    let activeParticleKind = initialMood.particleKind;
-    particles.setAmbientMode(initialMood.particleKind, initialMood.particleColor);
-
+    // Particles completely removed per user request (no fake smoke, dust, or floating dots!).
     const dynamicGroup = new THREE.Group();
     scene.add(dynamicGroup);
     sceneObjectsRef.current = dynamicGroup;
@@ -1224,23 +1360,14 @@ export function Board3DView({
         setHover(null);
         return;
       }
-      const { obj, point } = res;
-      if (obj.userData?.tileHit) {
-        // User requested: do NOT show hover info card over plain tiles!
+      const { obj } = res;
+      if (obj.userData?.tileHit || obj.userData?.placement || obj.userData?.territoryId || obj.userData?.slotRegionKey || obj.userData?.rotateTo !== undefined) {
         renderer.domElement.style.cursor = 'pointer';
-        setHover(null);
-        return;
-      }
-      if (obj.userData?.hoverInfo) {
-        renderer.domElement.style.cursor = 'pointer';
-        setHover({ info: obj.userData.hoverInfo as HoverInfo, x: e.clientX, y: e.clientY });
-      } else if (obj.userData?.placement || obj.userData?.territoryId || obj.userData?.slotRegionKey) {
-        renderer.domElement.style.cursor = 'pointer';
-        setHover(null);
       } else {
         renderer.domElement.style.cursor = 'grab';
-        setHover(null);
       }
+      // Hover tooltip popovers completely disabled per user request!
+      setHover(null);
     };
     const onPointerUp = (e: PointerEvent) => {
       if (Math.hypot(e.clientX - downX, e.clientY - downY) > 6) return;
@@ -1291,7 +1418,6 @@ export function Board3DView({
     const tmpColor = new THREE.Color();
     const tmpSunPos = new THREE.Vector3();
     const tmpSunWorldPos = new THREE.Vector3();
-    let sparkTimer = 0;
     let rafId = 0;
 
     const animate = () => {
@@ -1363,28 +1489,8 @@ export function Board3DView({
       const volStrength = mood.id === 'sunset' ? 0.19 : mood.id === 'creatures' ? 0.16 : mood.id === 'aurora' ? 0.1 : 0.13;
       volumetric.update(t, tmpSunPos, bc, mood.sunGlowColor, volStrength);
 
-      if (activeParticleKind !== mood.particleKind) {
-        activeParticleKind = mood.particleKind;
-        particles.setAmbientMode(mood.particleKind, mood.particleColor);
-      }
-
-      // Living archipelago world & particle systems (ships & islands strictly stay outside placed tiles!)
+      // Living archipelago world (ships & islands strictly stay outside placed tiles — zero particle effects!)
       livingEnv.update(t, dt, bc, safeBoundsRef.current);
-      particles.update(t, dt, bc);
-
-      // Emit fiery sparks over active battlefield!
-      const ab = stateRef.current.activeBattle;
-      if (ab) {
-        sparkTimer += dt;
-        if (sparkTimer > 0.14) {
-          sparkTimer = 0;
-          const bt = stateRef.current.territories[ab.territoryId];
-          if (bt) {
-            const bp = worldFromSvg(bt.centroid.x, bt.centroid.y);
-            particles.spawnCombatSparks(bp.x, TILE_HEIGHT + 0.55, bp.z, 3);
-          }
-        }
-      }
 
       // Smooth WASD / Arrow camera panning across the archipelago
       const panAmount = dt * 6.8;
@@ -1449,14 +1555,6 @@ export function Board3DView({
             }
             pos.needsUpdate = true;
           }
-        } else if (a.mode === 'spinHalo') {
-          a.obj.rotation.z = t * 0.85 + a.phase;
-          a.obj.position.y = a.baseY + Math.sin(t * 2.1 + a.phase) * 0.03;
-        } else if (a.mode === 'pulseHalo') {
-          const ps = 0.94 + Math.sin(t * 2.4 + a.phase) * 0.09;
-          a.obj.scale.setScalar(ps);
-          const mat = (a.obj as THREE.Mesh).material as THREE.MeshBasicMaterial;
-          if (mat) mat.opacity = 0.45 + Math.sin(t * 2.4 + a.phase) * 0.25;
         } else if (a.mode === 'flicker') {
           a.obj.scale.y = 0.86 + Math.sin(t * 15 + a.phase) * 0.18;
           a.obj.scale.x = 0.92 + Math.cos(t * 12 + a.phase) * 0.09;
@@ -1465,39 +1563,219 @@ export function Board3DView({
           const sc = 0.35 + cycle * 1.45;
           a.obj.scale.set(sc, sc, 1);
           const mat = (a.obj as THREE.Mesh).material as THREE.MeshBasicMaterial;
-          if (mat) mat.opacity = (1 - cycle) * 0.72;
+          if (mat) mat.opacity = (1 - cycle) * 0.55;
         } else if (a.mode === 'tileDrop') {
-          const dur = a.duration ?? 0.68;
+          // 2.2s crisp VERTICAL tile placement — zero tilt/slope, zero particles!
+          const dur = a.duration ?? 2.2;
           const elapsed = Math.max(0, t - (a.startedAt ?? 0));
           const u = Math.min(1, elapsed / dur);
-          // Springy easeOutBack sky-drop landing!
-          const c1 = 1.7;
-          const c3 = c1 + 1;
-          const e = 1 + c3 * Math.pow(u - 1, 3) + c1 * Math.pow(u - 1, 2);
-          a.obj.position.y = a.baseY + (1 - e) * 3.8;
+          if (u < 0.45) {
+            const k = u / 0.45;
+            const e = 1 - Math.pow(1 - k, 3);
+            a.obj.position.y = a.baseY + (1 - e) * 3.4;
+          } else {
+            const k = (u - 0.45) / 0.55;
+            const bob = Math.sin(k * Math.PI * 2.5) * Math.exp(-k * 4.5) * -0.14;
+            a.obj.position.y = a.baseY + bob;
+          }
+          a.obj.rotation.x = 0;
+          a.obj.rotation.z = 0;
+          if (u >= 1) {
+            a.obj.position.y = a.baseY;
+          }
+        } else if (a.mode === 'buildCraft' && a.clipPlane && a.scaffold) {
+          // 3.2s real-life bottom-up construction: scaffolding rises -> walls/roof build upward -> scaffold drops (NO smoke!)
+          const dur = a.duration ?? 3.2;
+          const elapsed = Math.max(0, t - (a.startedAt ?? 0));
+          const u = Math.min(1, elapsed / dur);
+          const minY = a.minWorldY ?? 0.4;
+          const maxY = a.maxWorldY ?? 1.1;
+
+          const scaffIn = Math.min(1, u / 0.22);
+          const scaffOut = u > 0.78 ? Math.max(0, 1 - (u - 0.78) / 0.22) : 1;
+          const scaffScale = (1 - Math.pow(1 - scaffIn, 3)) * (scaffOut * scaffOut * (3 - 2 * scaffOut));
+          a.scaffold.visible = u < 0.99;
+          a.scaffold.scale.set(1, Math.max(0.01, scaffScale), 1);
+
+          const buildU = Math.max(0, Math.min(1, (u - 0.14) / 0.68));
+          const buildEase = buildU < 0.5 ? 2 * buildU * buildU : 1 - Math.pow(-2 * buildU + 2, 2) / 2;
+          a.clipPlane.constant = minY + (maxY - minY + 0.08) * buildEase;
+
+          if (u >= 0.82) {
+            const setK = (u - 0.82) / 0.18;
+            const bounce = 1 + Math.sin(setK * Math.PI) * 0.04;
+            const ts = a.targetScale ?? 1;
+            a.obj.scale.set(ts, ts * bounce, ts);
+          }
+          if (u >= 1) {
+            a.clipPlane.constant = maxY + 10;
+            a.scaffold.visible = false;
+            a.obj.scale.setScalar(a.targetScale ?? 1);
+          }
+        } else if (a.mode === 'unitMarch' && a.from && a.to) {
+          // 2.4s grounded warband march (disk HIDDEN while moving, RESTORED on settle, zero smoke!)
+          const dur = a.duration ?? 2.4;
+          const elapsed = Math.max(0, t - (a.startedAt ?? 0));
+          const u = Math.min(1, elapsed / dur);
+          const e = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
+          a.obj.position.lerpVectors(a.from, a.to, e);
+          if (a.disc) a.disc.visible = u >= 1;
+          const stride = Math.abs(Math.sin(elapsed * 11.5)) * 0.045;
+          a.obj.position.y = a.baseY + stride * (u < 1 ? 1 : 0);
+          a.obj.rotation.z = u < 1 ? Math.sin(elapsed * 11.5) * 0.075 : 0;
+          a.obj.rotation.x = u < 1 ? 0.06 : 0;
+          a.obj.rotation.y = Math.atan2(a.to.x - a.from.x, a.to.z - a.from.z);
+          if (u >= 1) {
+            a.obj.position.copy(a.to);
+            a.obj.rotation.set(0, 0, 0);
+            if (a.disc) a.disc.visible = true;
+          }
+        } else if (a.mode === 'unitRecruit') {
+          // 2.2s grounded warband formation muster — NO jumping! Warriors step cleanly out along the ground into formation!
+          const dur = a.duration ?? 2.2;
+          const elapsed = Math.max(0, t - (a.startedAt ?? 0));
+          const u = Math.min(1, elapsed / dur);
+          const e = 1 - Math.pow(1 - u, 3);
+          if (a.warriors) {
+            for (const w of a.warriors) {
+              const startX = w.tx * 0.12;
+              const startZ = w.tz * 0.12 - 0.18;
+              w.root.position.x = startX + (w.tx - startX) * e;
+              w.root.position.z = startZ + (w.tz - startZ) * e;
+              // Crisp grounded fade/scale emergence as they step into rank (zero bouncing!)
+              w.root.rotation.y = (1 - e) * (w.tx >= 0 ? 0.45 : -0.45);
+              if (w.rArm) w.rArm.rotation.x = u > 0.65 ? Math.sin(((u - 0.65) / 0.35) * Math.PI) * -0.95 : 0;
+            }
+          }
+          if (a.disc) {
+            a.disc.scale.setScalar(0.2 + e * 0.8);
+          }
+          if (u >= 1) {
+            if (a.disc) a.disc.scale.setScalar(1);
+            if (a.warriors) {
+              for (const w of a.warriors) {
+                w.root.position.x = w.tx;
+                w.root.position.z = w.tz;
+                w.root.rotation.y = 0;
+                if (w.rArm) w.rArm.rotation.x = 0;
+              }
+            }
+          }
+        } else if (a.mode === 'combatClash' && a.clashDir && a.worldPos) {
+          // Multi-beat choreographed weapon & roar fight animation tailored to the opponent type!
+          const fk = a.fightKind ?? 'viking';
+          if (a.warriors && a.warriors.length > 0) {
+            // Squad moves subtly while INDIVIDUAL warriors chop, parry, sweep & war-cry out of sync!
+            const squadSway = Math.sin(t * 2.1 + a.phase) * 0.08;
+            a.obj.position.set(
+              a.worldPos.x + a.clashDir.x * squadSway,
+              a.baseY,
+              a.worldPos.z + a.clashDir.z * squadSway,
+            );
+            for (const w of a.warriors) {
+              const beat = (t * (fk === 'wolf' ? 1.55 : fk === 'brown_bear' ? 0.85 : 1.15) + w.phase) % 1;
+              if (fk === 'wolf') {
+                // Low braced shield stance + downward slashing chops against wolf!
+                if (w.rArm) w.rArm.rotation.x = beat < 0.35 ? -1.1 * (beat / 0.35) : beat < 0.6 ? -1.1 + 2.0 * ((beat - 0.35) / 0.25) : 0.9 * (1 - (beat - 0.6) / 0.4);
+                if (w.lArm) w.lArm.rotation.x = -0.35 + Math.sin(t * 4 + w.phase) * 0.14;
+                if (w.head) w.head.rotation.x = 0.22;
+              } else if (fk === 'brown_bear') {
+                // Dramatic parry + heavy overhead counter-strike + war-cry roar!
+                const isRoar = beat > 0.72;
+                if (w.rArm) w.rArm.rotation.x = isRoar ? -1.45 : beat < 0.38 ? -1.35 * (beat / 0.38) : -1.35 + 2.1 * ((beat - 0.38) / 0.34);
+                if (w.lArm) w.lArm.rotation.x = isRoar ? -0.55 : -0.45 + Math.sin(beat * Math.PI) * 0.3;
+                if (w.head) w.head.rotation.x = isRoar ? -0.38 : 0;
+              } else {
+                // Varied Viking / Draugr / Valkyrie duel: overhead chop -> shield bash -> roar!
+                const chop = Math.sin(beat * Math.PI * 2);
+                if (w.rArm) {
+                  w.rArm.rotation.x = chop < 0 ? chop * 1.45 : chop * 0.95;
+                  w.rArm.rotation.z = Math.cos(beat * Math.PI * 2) * 0.35;
+                }
+                if (w.lArm) w.lArm.rotation.x = -0.28 + Math.max(0, -chop) * 0.42;
+                if (w.head) w.head.rotation.x = beat > 0.76 ? -0.34 : 0.08 * chop;
+              }
+            }
+          } else {
+            // Articulated CREATURE combat choreography (Bear rear+roar, Wolf snap+lunge, Draugr cleave, Valkyrie wing-dive!)
+            const rArm = a.obj.getObjectByName('right_arm_weapon');
+            const lArm = a.obj.getObjectByName('left_arm_shield');
+            const jaw = a.obj.getObjectByName('head_jaw') ?? a.obj.getObjectByName('head_group');
+            const wL = a.obj.getObjectByName('wing_l');
+            const wR = a.obj.getObjectByName('wing_r');
+            const beat = (t * 0.78 + a.phase) % 1;
+            if (fk === 'brown_bear') {
+              // Dramatic bear rear-up & roaring slam!
+              const rear = beat < 0.45 ? Math.sin((beat / 0.45) * Math.PI * 0.5) : 1 - Math.pow((beat - 0.45) / 0.55, 2);
+              a.obj.rotation.x = -rear * 0.52;
+              a.obj.position.set(a.worldPos.x, a.baseY + rear * 0.08, a.worldPos.z);
+              if (jaw) jaw.rotation.x = -rear * 0.42;
+            } else if (fk === 'wolf') {
+              // Stalking wolf lunge + jaw snap!
+              const lunge = Math.sin(beat * Math.PI * 2);
+              a.obj.position.set(
+                a.worldPos.x + a.clashDir.x * Math.max(0, lunge) * 0.2,
+                a.baseY,
+                a.worldPos.z + a.clashDir.z * Math.max(0, lunge) * 0.2,
+              );
+              a.obj.rotation.x = lunge * 0.14;
+              if (jaw) jaw.rotation.x = -Math.abs(Math.sin(t * 7.5)) * 0.32;
+            } else if (fk === 'fallen_valkyrie') {
+              // Sweeping wing-beats + diving spear thrust!
+              const flap = Math.sin(t * 6.5) * 0.45;
+              if (wL) wL.rotation.z = flap;
+              if (wR) wR.rotation.z = -flap;
+              if (rArm) rArm.rotation.x = -0.9 + Math.sin(beat * Math.PI * 2) * 0.8;
+              a.obj.position.set(a.worldPos.x, a.baseY + 0.16 + Math.sin(t * 3.2) * 0.09, a.worldPos.z);
+            } else {
+              // Draugr heavy greatsword cleave + shield parry!
+              const swing = Math.sin(beat * Math.PI * 2);
+              if (rArm) rArm.rotation.x = swing * 1.25;
+              if (lArm) lArm.rotation.x = -0.3 + Math.max(0, -swing) * 0.35;
+              if (jaw) jaw.rotation.x = beat > 0.7 ? -0.28 : 0;
+            }
+          }
+        } else if (a.mode === 'delayReveal') {
+          // Keep newly-placed tile's resources & creatures hidden until the tile has completely landed!
+          const startAt = a.startedAt ?? 0;
+          const dur = a.duration ?? 0.45;
+          if (t < startAt) {
+            a.obj.visible = false;
+          } else {
+            a.obj.visible = true;
+            const u = Math.min(1, (t - startAt) / dur);
+            const ease = 1 - Math.pow(1 - u, 3);
+            const ts = a.targetScale ?? 1;
+            a.obj.scale.setScalar(Math.max(0.01, ts * (0.25 + 0.75 * ease)));
+          }
         } else if (a.mode === 'popIn') {
-          const dur = a.duration ?? 0.48;
+          const dur = a.duration ?? 1.2;
           const elapsed = Math.max(0, t - (a.startedAt ?? 0));
           const u = Math.min(1, elapsed / dur);
-          const c1 = 2.1;
+          const c1 = 1.9;
           const c3 = c1 + 1;
           const e = 1 + c3 * Math.pow(u - 1, 3) + c1 * Math.pow(u - 1, 2);
           const sc = Math.max(0.01, (a.targetScale ?? 1) * e);
           a.obj.scale.setScalar(sc);
         } else if (a.mode === 'creatureArc' && a.from && a.to) {
-          const dur = a.duration ?? 1.15;
+          // 2.4s smooth grounded creature prowl (no fake dust puffs!)
+          const dur = a.duration ?? 2.4;
           const elapsed = Math.max(0, t - (a.startedAt ?? 0));
           const u = Math.min(1, elapsed / dur);
           const e = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
           a.obj.position.lerpVectors(a.from, a.to, e);
-          a.obj.position.y = a.baseY + Math.sin(u * Math.PI) * 0.85;
+          a.obj.position.y = a.baseY + Math.abs(Math.sin(elapsed * 7.5)) * 0.08 * (u < 1 ? 1 : 0);
           a.obj.rotation.y = Math.atan2(a.to.x - a.from.x, a.to.z - a.from.z);
+          if (u >= 1) {
+            a.obj.position.copy(a.to);
+            a.obj.rotation.x = 0;
+          }
         } else if (a.mode === 'trailFade') {
-          const dur = a.duration ?? 1.25;
+          const dur = a.duration ?? 2.4;
           const elapsed = Math.max(0, t - (a.startedAt ?? 0));
           const u = Math.min(1, elapsed / dur);
           const mat = (a.obj as THREE.Mesh).material as THREE.MeshBasicMaterial;
-          if (mat) mat.opacity = u >= 1 ? 0 : (1 - u) * 0.62;
+          if (mat) mat.opacity = u >= 1 ? 0 : (1 - u) * 0.52;
         }
       }
       controls.update();
@@ -1519,8 +1797,6 @@ export function Board3DView({
       livingEnv.dispose();
       volumetric.dispose();
       nordicWater.dispose();
-      particles.dispose();
-      particlesRef.current = null;
       envRT.dispose();
       pmrem.dispose();
       gtaoPass.dispose();
@@ -1631,6 +1907,7 @@ export function Board3DView({
 
     const smokeSources: THREE.Vector3[] = [];
     const nowClock = clockRef.current?.elapsedTime ?? 0;
+    const caveWorldPositions: Array<{ x: number; z: number }> = [];
 
     // === Render every placed tile as a sculpted Bad North / Dorfromantik 3D island ===
     state.placedTiles.forEach((pt, idx) => {
@@ -1670,19 +1947,21 @@ export function Board3DView({
       tileGroup.position.set(tileWorldCenterX, 0, tileWorldCenterZ);
       tileGroup.rotation.y = (-pt.rotation * Math.PI) / 180;
 
-      // Sky-drop spring-bounce animation + fjord splash burst for newly explored tiles!
+      // 2.2s crisp VERTICAL tile placement — track newly placed regions so resources & creatures WAIT until landed!
       const tKey = `${idx}:${pt.tileId}:${pt.x}:${pt.y}`;
-      if (!isInitialTiles && !prevTileKeys.has(tKey)) {
-        tileGroup.position.y = 3.8;
+      const isNewTile = !isInitialTiles && !prevTileKeys.has(tKey);
+      if (isNewTile) {
+        tileGroup.position.y = 3.4;
         animatedRefs.current.push({
           obj: tileGroup,
           mode: 'tileDrop',
           baseY: 0,
           phase: idx,
           startedAt: nowClock,
-          duration: 0.68,
+          duration: 2.2,
+          lastBurstAt: 0,
+          worldPos: new THREE.Vector3(tileWorldCenterX, WATER_Y, tileWorldCenterZ),
         });
-        particlesRef.current?.spawnTileSplash(tileWorldCenterX, WATER_Y, tileWorldCenterZ);
       }
 
       const dirMap = (dx: number, dy: number): { wx: number; wy: number } => {
@@ -1735,10 +2014,10 @@ export function Board3DView({
           metalness: 0.03,
         });
 
-        // Sculpted rocky sea-cliff plunging BELOW waterline (so waves never reveal a floating gap!)
-        const cliffHeight = TILE_HEIGHT + 0.24;
+        // Sculpted rocky sea-cliff plunging BELOW waterline; slight overlap on interior edges eliminates ALL tile seams!
+        const cliffHeight = TILE_HEIGHT + 0.28;
         const cliffGeo = buildSculptedCliffGeometry(
-          CELL_SIZE - 0.03,
+          CELL_SIZE + 0.014,
           cliffHeight,
           idx * 41 + cell.x * 7 + cell.y * 13,
           exposed,
@@ -1813,11 +2092,16 @@ export function Board3DView({
         placedProps.push({ x: dec.x, y: dec.y, radius });
         const obj = build3DDecoration(dec);
         if (!obj) continue;
-        obj.position.set(
-          (dec.x / 100 - b.width / 2) * CELL_SIZE,
-          topY,
-          (dec.y / 100 - b.height / 2) * CELL_SIZE,
-        );
+        const lx = (dec.x / 100 - b.width / 2) * CELL_SIZE;
+        const lz = (dec.y / 100 - b.height / 2) * CELL_SIZE;
+        obj.position.set(lx, topY, lz);
+        if (dec.kind === 'cave' || dec.kind === 'ruin') {
+          const rad = (pt.rotation * Math.PI) / 180;
+          caveWorldPositions.push({
+            x: tileWorldCenterX + lx * Math.cos(rad) - lz * Math.sin(rad),
+            z: tileWorldCenterZ + lx * Math.sin(rad) + lz * Math.cos(rad),
+          });
+        }
         obj.traverse((child) => {
           if (child.userData?.flicker) {
             animatedRefs.current.push({ obj: child, mode: 'flicker', baseY: child.position.y, phase: idx });
@@ -1898,6 +2182,30 @@ export function Board3DView({
               resShadow.position.set(resPos.x, topY, resPos.z);
               group.add(resShadow);
 
+              if (isNewTile) {
+                // Delay deployment until the newly placed tile has completely landed (~2.2s)!
+                resObj.visible = false;
+                resShadow.visible = false;
+                animatedRefs.current.push({
+                  obj: resObj,
+                  mode: 'delayReveal',
+                  baseY: resObj.position.y,
+                  phase: 0,
+                  startedAt: nowClock + 2.25,
+                  duration: 0.45,
+                  targetScale: sc,
+                });
+                animatedRefs.current.push({
+                  obj: resShadow,
+                  mode: 'delayReveal',
+                  baseY: topY,
+                  phase: 0,
+                  startedAt: nowClock + 2.25,
+                  duration: 0.45,
+                  targetScale: 1,
+                });
+              }
+
               // Gentle wind sway on pine wood resource models & subtle breathing on cattle!
               if (re.model === 'resource_wood') {
                 animatedRefs.current.push({
@@ -1914,16 +2222,8 @@ export function Board3DView({
                   phase: idx * 5 + ri,
                   targetScale: sc,
                 });
-              } else if (re.model === 'resource_lore') {
-                const runeHalo = attachRunicAuraRing(group, 0x38bdf8, 0.24, topY + 0.045);
-                runeHalo.position.set(resPos.x, topY + 0.045, resPos.z);
-                animatedRefs.current.push({
-                  obj: runeHalo,
-                  mode: 'pulseHalo',
-                  baseY: topY + 0.045,
-                  phase: idx + ri,
-                });
               }
+              // NO magical aura disk around Stone/Rune resource nodes per user request!
             });
           });
         }
@@ -2190,62 +2490,7 @@ export function Board3DView({
       }
     }
 
-    // === 3D Clash Cloud Burst centered right over the ACTUAL fighting units/creature! ===
-    if (state.activeBattle) {
-      const bt = state.territories[state.activeBattle.territoryId];
-      if (bt) {
-        let sumX = 0;
-        let sumZ = 0;
-        let countPts = 0;
-        for (const rk of bt.memberRegions) {
-          const ru = state.regionUnits?.[rk];
-          if (ru && Object.values(ru).some((n) => n > 0)) {
-            const rp = regionWorldPos.get(rk);
-            if (rp) {
-              sumX += rp.x;
-              sumZ += rp.z;
-              countPts++;
-            }
-          }
-        }
-        const bp =
-          countPts > 0
-            ? { x: sumX / countPts, z: sumZ / countPts }
-            : worldFromSvg(bt.centroid.x, bt.centroid.y);
-        const cloudGroup = new THREE.Group();
-        cloudGroup.position.set(bp.x, topY + 0.56, bp.z);
-        const puffMat = new THREE.MeshStandardMaterial({
-          color: 0xf4ead2,
-          emissive: 0xd97706,
-          emissiveIntensity: 0.25,
-          roughness: 0.9,
-          transparent: true,
-          opacity: 0.84,
-        });
-        const puffs: Array<[number, number, number, number]> = [
-          [0, 0.14, 0, 0.28],
-          [-0.24, 0.04, 0.12, 0.2],
-          [0.24, 0.06, -0.1, 0.22],
-          [0.06, 0.02, 0.24, 0.18],
-          [-0.14, 0.22, -0.16, 0.17],
-        ];
-        puffs.forEach(([px, py, pz, pr]) => {
-          const m = new THREE.Mesh(new THREE.DodecahedronGeometry(pr, 1), puffMat);
-          m.position.set(px, py, pz);
-          cloudGroup.add(m);
-        });
-        const clashRing = new THREE.Mesh(
-          new THREE.RingGeometry(0.46, 0.62, 28),
-          new THREE.MeshBasicMaterial({ color: 0xef4444, side: THREE.DoubleSide, transparent: true, opacity: 0.88 }),
-        );
-        clashRing.rotation.x = -Math.PI / 2;
-        clashRing.position.y = -0.52;
-        cloudGroup.add(clashRing);
-        group.add(cloudGroup);
-        animatedRefs.current.push({ obj: cloudGroup, mode: 'bob', baseY: topY + 0.56, phase: 0 });
-        animatedRefs.current.push({ obj: clashRing, mode: 'ripple', baseY: topY + 0.04, phase: 0 });
-      }
-    }
+    // Active combat clash sparks & lunging warrior squads drive the battle visual directly (no cartoon ring/cloud!).
 
     // === Load & place REAL 3D .GLB Buildings snapped strictly into dedicated slots ===
     for (const b of state.buildings) {
@@ -2283,8 +2528,8 @@ export function Board3DView({
         group.add(clone);
         pickablesRef.current.push(clone);
 
-        // Soft grounded contact shadow beneath buildings (keep Runestone, Menhir & Altar completely original!)
-        if (b.defId !== 'runestone' && b.defId !== 'menhir' && b.defId !== 'altar_of_kings') {
+        // Subtle emissive clamping & contact shadow on all buildings; keep Altar of Kings/Menhir geometry untouched!
+        if (b.defId !== 'menhir' && b.defId !== 'altar_of_kings') {
           const bShadow = createContactShadow(b.size === 'large' ? 0.4 : 0.31);
           bShadow.position.set(pos.x, topY, pos.z);
           group.add(bShadow);
@@ -2314,19 +2559,70 @@ export function Board3DView({
           group.add(hearth);
         }
 
-        // Pop-in bounce + warm construction dust puff for newly built structures!
+        // Real-life 3.2s bottom-up construction: timber scaffolding rises first, then walls/roof assemble upward!
         const bKey = `${b.regionKey}:${b.defId}`;
         if (!isInitialBuildings && !prevBuildingKeys.has(bKey)) {
+          const builtBox = new THREE.Box3().setFromObject(clone);
+          const minWorldY = builtBox.min.y;
+          const maxWorldY = builtBox.max.y;
+          const spanXZ = Math.max(builtBox.max.x - builtBox.min.x, builtBox.max.z - builtBox.min.z, 0.34);
+          const h = Math.max(0.28, maxWorldY - minWorldY);
+
+          const clipPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), minWorldY);
+          clone.traverse((ch) => {
+            const m = ch as THREE.Mesh;
+            if (!m.isMesh || !m.material) return;
+            const mats = Array.isArray(m.material) ? m.material : [m.material];
+            const clipped = mats.map((mm) => {
+              const cm = mm.clone();
+              cm.clippingPlanes = [clipPlane];
+              cm.clipShadows = true;
+              return cm;
+            });
+            m.material = Array.isArray(m.material) ? clipped : clipped[0]!;
+          });
+
+          // Wooden carpenter scaffolding frame around the pad
+          const scaffold = new THREE.Group();
+          scaffold.position.set(pos.x, topY, pos.z);
+          const woodMat = new THREE.MeshStandardMaterial({ color: 0x8b6239, roughness: 0.9, flatShading: true });
+          const halfS = spanXZ * 0.56;
+          const corners: Array<[number, number]> = [[-halfS, -halfS], [halfS, -halfS], [halfS, halfS], [-halfS, halfS]];
+          for (const [cx, cz] of corners) {
+            const post = new THREE.Mesh(new THREE.BoxGeometry(0.032, h + 0.08, 0.032), woodMat);
+            post.position.set(cx, (h + 0.08) / 2, cz);
+            post.castShadow = true;
+            scaffold.add(post);
+          }
+          // Horizontal timber rails at 2 levels + diagonal braces
+          for (const lvl of [0.35, 0.72]) {
+            for (let i = 0; i < 4; i++) {
+              const [x1, z1] = corners[i]!;
+              const [x2, z2] = corners[(i + 1) % 4]!;
+              const beam = new THREE.Mesh(new THREE.BoxGeometry(spanXZ * 1.16, 0.022, 0.022), woodMat);
+              beam.position.set((x1 + x2) / 2, h * lvl, (z1 + z2) / 2);
+              if (i % 2 === 1) beam.rotation.y = Math.PI / 2;
+              scaffold.add(beam);
+            }
+          }
+          scaffold.scale.set(1, 0.02, 1);
+          group.add(scaffold);
+
           animatedRefs.current.push({
             obj: clone,
-            mode: 'popIn',
+            mode: 'buildCraft',
             baseY: clone.position.y,
             phase: 0,
             startedAt: clockRef.current?.elapsedTime ?? 0,
-            duration: 0.48,
+            duration: 3.2,
             targetScale: sc,
+            clipPlane,
+            scaffold,
+            minWorldY,
+            maxWorldY,
+            lastBurstAt: 0,
+            worldPos: new THREE.Vector3(pos.x, topY, pos.z),
           });
-          particlesRef.current?.spawnBuildDust(pos.x, topY, pos.z);
         }
 
         // Cozy rising chimney smoke from hearth & workshop buildings!
@@ -2334,14 +2630,17 @@ export function Board3DView({
           smokeSources.push(new THREE.Vector3(pos.x, topY + (b.size === 'large' ? 0.62 : 0.46), pos.z));
         }
 
-        const ring = new THREE.Mesh(
-          new THREE.RingGeometry(targetSize * 0.44, targetSize * 0.54, b.size === 'large' ? 8 : 4),
-          new THREE.MeshBasicMaterial({ color: clanColor, side: THREE.DoubleSide }),
-        );
-        ring.rotation.x = -Math.PI / 2;
-        if (b.size !== 'large') ring.rotation.z = Math.PI / 4;
-        ring.position.set(pos.x, topY + 0.012, pos.z);
-        group.add(ring);
+        // Subtle crisp clan border frame only on non-stone civic/military slots (zero glowing magical disks!)
+        if (b.defId !== 'runestone' && b.defId !== 'menhir' && b.defId !== 'altar_of_kings') {
+          const ring = new THREE.Mesh(
+            new THREE.RingGeometry(targetSize * 0.47, targetSize * 0.52, b.size === 'large' ? 8 : 4),
+            new THREE.MeshBasicMaterial({ color: clanColor, side: THREE.DoubleSide, transparent: true, opacity: 0.72 }),
+          );
+          ring.rotation.x = -Math.PI / 2;
+          if (b.size !== 'large') ring.rotation.z = Math.PI / 4;
+          ring.position.set(pos.x, topY + 0.008, pos.z);
+          group.add(ring);
+        }
       });
     }
 
@@ -2372,7 +2671,7 @@ export function Board3DView({
         const box = new THREE.Box3().setFromObject(clone);
         const sz = box.getSize(new THREE.Vector3());
         const center = box.getCenter(new THREE.Vector3());
-        const sc = 0.72 / Math.max(sz.y, sz.x, 0.01);
+        const sc = 0.72 / Math.max(sz.y, sz.x, sz.z * 0.85, 0.01);
         clone.scale.setScalar(sc);
         // Center miniature horizontally inside creatureGroup so group position = world foot anchor!
         clone.position.set(-center.x * sc, -box.min.y * sc, -center.z * sc);
@@ -2390,24 +2689,9 @@ export function Board3DView({
         const creatureGroup = new THREE.Group();
         creatureGroup.add(clone);
         creatureGroup.add(pill);
-        // Grounded soft contact shadow beneath every creature!
+        // Grounded soft contact shadow beneath every creature (NO magical aura disks!)
         const cShadow = createContactShadow(0.32);
         creatureGroup.add(cShadow);
-        // Subtle spectral/radiant aura ring for Fallen Valkyrie & Draugr!
-        if (cr.kind === 'fallen_valkyrie' || cr.kind === 'draugr') {
-          const cAura = attachRunicAuraRing(
-            creatureGroup,
-            cr.kind === 'fallen_valkyrie' ? 0xfde047 : 0x38bdf8,
-            0.34,
-            cr.kind === 'fallen_valkyrie' ? 0.48 : 0.08,
-          );
-          animatedRefs.current.push({
-            obj: cAura,
-            mode: 'pulseHalo',
-            baseY: cAura.position.y,
-            phase: seeded(cp.x + cp.z),
-          });
-        }
         // Subtle idle menace breathing!
         animatedRefs.current.push({
           obj: clone,
@@ -2439,46 +2723,7 @@ export function Board3DView({
           const toVec = new THREE.Vector3(toW.x, topY, toW.z);
           creatureGroup.position.copy(fromVec);
 
-          // Subtle fading crimson parabolic arc + directional arrowhead between the two adjacent regions!
-          const mid = fromVec.clone().lerp(toVec, 0.5);
-          mid.y = topY + 0.85;
-          const curve = new THREE.QuadraticBezierCurve3(
-            new THREE.Vector3(fromW.x, topY + 0.05, fromW.z),
-            mid,
-            new THREE.Vector3(toW.x, topY + 0.05, toW.z),
-          );
-          const trailMat = new THREE.MeshBasicMaterial({ color: 0xef4444, transparent: true, opacity: 0.65 });
-          const trail = new THREE.Mesh(
-            new THREE.TubeGeometry(curve, 24, 0.03, 6, false),
-            trailMat,
-          );
-          group.add(trail);
-
-          const headMat = new THREE.MeshBasicMaterial({ color: 0xfca5a5, transparent: true, opacity: 0.9 });
-          const head = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.34, 8), headMat);
-          const tipPos = curve.getPoint(0.95);
-          const tipTan = curve.getTangent(0.95).normalize();
-          head.position.copy(tipPos);
-          head.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), tipTan);
-          group.add(head);
-
           const startT = clockRef.current?.elapsedTime ?? 0;
-          animatedRefs.current.push({
-            obj: trail,
-            mode: 'trailFade',
-            baseY: topY,
-            phase: 0,
-            startedAt: startT,
-            duration: 1.35,
-          });
-          animatedRefs.current.push({
-            obj: head,
-            mode: 'trailFade',
-            baseY: topY,
-            phase: 0,
-            startedAt: startT,
-            duration: 1.35,
-          });
           animatedRefs.current.push({
             obj: creatureGroup,
             mode: 'creatureArc',
@@ -2487,17 +2732,69 @@ export function Board3DView({
             from: fromVec,
             to: toVec,
             startedAt: startT,
-            duration: 1.15,
+            duration: 2.6,
+            lastBurstAt: 0,
           });
         } else {
-          const destX = replayEv ? worldFromSvg(replayEv.toCentroid.x, replayEv.toCentroid.y).x : cp.x;
-          const destZ = replayEv ? worldFromSvg(replayEv.toCentroid.x, replayEv.toCentroid.y).z : cp.z + zOff;
+          let destX = replayEv ? worldFromSvg(replayEv.toCentroid.x, replayEv.toCentroid.y).x : cp.x;
+          let destZ = replayEv ? worldFromSvg(replayEv.toCentroid.x, replayEv.toCentroid.y).z : cp.z + zOff;
+          // Push creature cleanly clear of any cave landmark so it never spawns inside the cave!
+          const minCaveClear = 0.68;
+          for (const cv of caveWorldPositions) {
+            const dx = destX - cv.x;
+            const dz = destZ - cv.z;
+            const dist = Math.hypot(dx, dz);
+            if (dist < minCaveClear) {
+              const nx = dist > 0.02 ? dx / dist : 0.78;
+              const nz = dist > 0.02 ? dz / dist : 0.62;
+              destX = cv.x + nx * minCaveClear;
+              destZ = cv.z + nz * minCaveClear;
+            }
+          }
           creatureGroup.position.set(destX, topY, destZ);
           if (cr.kind === 'fallen_valkyrie') {
             animatedRefs.current.push({ obj: creatureGroup, mode: 'bob', baseY: topY + 0.08, phase: 0 });
           }
         }
 
+        // Delay creatures sitting on a newly placed tile until the tile finishes landing (~2.2s)!
+        const onNewTile = !isInitialTiles && t.memberRegions.some((mrk) => {
+          const idxStr = mrk.split(':')[1];
+          const pIdx = Number(idxStr);
+          const ptd = Number.isFinite(pIdx) ? state.placedTiles[pIdx] : undefined;
+          return ptd ? !(prevTileKeys?.has(`${pIdx}:${ptd.tileId}:${ptd.x}:${ptd.y}`) ?? true) : false;
+        });
+        if (onNewTile) {
+          creatureGroup.visible = false;
+          animatedRefs.current.push({
+            obj: creatureGroup,
+            mode: 'delayReveal',
+            baseY: topY,
+            phase: 0,
+            startedAt: nowClock + 2.25,
+            duration: 0.48,
+            targetScale: 1,
+          });
+        }
+
+        // Hook articulated creature battle animation when fighting in the active battle!
+        const ab = state.activeBattle;
+        if (ab && ab.creatureId === cr.id) {
+          const bt = state.territories[ab.territoryId];
+          const bp = bt ? worldFromSvg(bt.centroid.x, bt.centroid.y) : cp;
+          const clashDir = new THREE.Vector3(bp.x - creatureGroup.position.x, 0, bp.z - creatureGroup.position.z);
+          if (clashDir.lengthSq() < 0.001) clashDir.set(0, 0, 1);
+          clashDir.normalize();
+          animatedRefs.current.push({
+            obj: creatureGroup,
+            mode: 'combatClash',
+            baseY: topY,
+            phase: seeded(cp.x + cp.z),
+            worldPos: new THREE.Vector3(creatureGroup.position.x, topY, creatureGroup.position.z),
+            clashDir,
+            fightKind: cr.kind,
+          });
+        }
         group.add(creatureGroup);
         pickablesRef.current.push(creatureGroup);
       });
@@ -2525,6 +2822,54 @@ export function Board3DView({
       }
     });
 
+    // Snapshot current squad positions so we automatically trigger 2.5s walk+jump marches & 2.2s recruit hops!
+    const prevUnitsMap = prevUnitWorldRef.current;
+    const isInitialUnits = prevUnitsMap === null;
+    const nextUnitsMap = new Map<string, { x: number; z: number; count: number }>();
+    const decreasedByPlayer = new Map<string, Array<{ x: number; z: number; lost: number }>>();
+
+    // Precompute world anchor for every current squad
+    const computedUnitAnchors = new Map<string, { x: number; z: number; count: number; pid: string }>();
+    for (const [rk, pMap] of regionUnitList) {
+      const unitEntries = Object.entries(pMap).filter(([, n]) => n > 0);
+      if (unitEntries.length === 0) continue;
+      const meta = regionMetaByKey.get(rk);
+      if (!meta) continue;
+      const { pt, r, b } = meta;
+      const rw = pt.rotation === 90 || pt.rotation === 270 ? b.height : b.width;
+      const rh = pt.rotation === 90 || pt.rotation === 270 ? b.width : b.height;
+      const avoids = regionTileLocalAvoid.get(rk) ?? [];
+      const spots = pickRegionSpots(r, avoids, unitEntries.length, 9);
+      unitEntries.forEach(([pid, count], ui) => {
+        const spot = spots[ui % spots.length]!;
+        const rx = (spot.x / 100 - b.width / 2) * CELL_SIZE;
+        const rz = (spot.y / 100 - b.height / 2) * CELL_SIZE;
+        const rad = (pt.rotation * Math.PI) / 180;
+        const ax = (pt.x + rw / 2) * CELL_SIZE + rx * Math.cos(rad) - rz * Math.sin(rad);
+        const az = (pt.y + rh / 2) * CELL_SIZE + rx * Math.sin(rad) + rz * Math.cos(rad);
+        const uKey = `${rk}|${pid}`;
+        computedUnitAnchors.set(uKey, { x: ax, z: az, count, pid });
+        nextUnitsMap.set(uKey, { x: ax, z: az, count });
+      });
+    }
+    if (prevUnitsMap) {
+      for (const [uKey, prev] of prevUnitsMap.entries()) {
+        const pid = uKey.split('|')[1] ?? '';
+        const curCount = nextUnitsMap.get(uKey)?.count ?? 0;
+        if (prev.count > curCount) {
+          const list = decreasedByPlayer.get(pid) ?? [];
+          list.push({ x: prev.x, z: prev.z, lost: prev.count - curCount });
+          decreasedByPlayer.set(pid, list);
+        }
+      }
+    }
+    prevUnitWorldRef.current = nextUnitsMap;
+
+    const battleTid = state.activeBattle?.territoryId ?? null;
+    const battleCenter = battleTid && state.territories[battleTid]
+      ? worldFromSvg(state.territories[battleTid]!.centroid.x, state.territories[battleTid]!.centroid.y)
+      : null;
+
     loadGlbPrototype('viking_warrior').then((proto) => {
       if (cancelled) return;
       for (const [rk, pMap] of regionUnitList) {
@@ -2535,24 +2880,20 @@ export function Board3DView({
         const t = state.territories[tid];
         if (!meta || !t) continue;
 
-        const { pt, r, b } = meta;
-        const rw = pt.rotation === 90 || pt.rotation === 270 ? b.height : b.width;
-        const rh = pt.rotation === 90 || pt.rotation === 270 ? b.width : b.height;
-        const avoids = regionTileLocalAvoid.get(rk) ?? [];
-        const spots = pickRegionSpots(r, avoids, unitEntries.length, 9);
+        const { r } = meta;
+        const unitScaleBase = unitEntries.length >= 3 ? 0.68 : unitEntries.length === 2 ? 0.8 : 0.94;
 
-        unitEntries.forEach(([pid, count], ui) => {
+        unitEntries.forEach(([pid, count]) => {
           const pl = state.players.find((p) => p.id === pid);
           const clan = pl ? CLANS[pl.clanId] : null;
           const tint = new THREE.Color(clan?.color ?? '#ea580c');
           const offsets = getSquadOffsets3D(count);
-          const spot = spots[ui % spots.length]!;
-          const rx = (spot.x / 100 - b.width / 2) * CELL_SIZE;
-          const rz = (spot.y / 100 - b.height / 2) * CELL_SIZE;
-          const rad = (pt.rotation * Math.PI) / 180;
-          const anchorX = (pt.x + rw / 2) * CELL_SIZE + rx * Math.cos(rad) - rz * Math.sin(rad);
-          const anchorZ = (pt.y + rh / 2) * CELL_SIZE + rx * Math.sin(rad) + rz * Math.cos(rad);
-          const scaleFactor = unitEntries.length >= 3 ? 0.68 : unitEntries.length === 2 ? 0.8 : 0.94;
+          const uKey = `${rk}|${pid}`;
+          const anc = computedUnitAnchors.get(uKey);
+          if (!anc) return;
+          const anchorX = anc.x;
+          const anchorZ = anc.z;
+          const scaleFactor = unitScaleBase;
 
           const squadGroup = new THREE.Group();
           squadGroup.position.set(anchorX, topY, anchorZ);
@@ -2583,20 +2924,24 @@ export function Board3DView({
           disc.position.y = 0.015;
           squadGroup.add(disc);
 
+          // Collect individual warrior rigs (named arm/head groups!) for choreographed weapon & muster animations
+          const warriorRigs: Array<{ root: THREE.Object3D; tx: number; tz: number; rArm?: THREE.Object3D | null; lArm?: THREE.Object3D | null; head?: THREE.Object3D | null; phase: number }> = [];
           offsets.forEach((off, fi) => {
             const w = proto.clone(true);
             const box = new THREE.Box3().setFromObject(w);
             const sz = box.getSize(new THREE.Vector3());
             const sc = (count >= 4 ? 0.34 : 0.42) * scaleFactor / Math.max(sz.y, 0.01);
             w.scale.setScalar(sc);
-            w.position.set(off.dx * scaleFactor, -box.min.y * sc, off.dz * scaleFactor);
+            const tx = off.dx * scaleFactor;
+            const tz = off.dz * scaleFactor;
+            w.position.set(tx, -box.min.y * sc, tz);
             w.rotation.y = (fi - 1) * 0.25;
             w.traverse((child) => {
               if ((child as THREE.Mesh).isMesh) {
                 const m = child as THREE.Mesh;
                 const clonedMat = (m.material as THREE.MeshStandardMaterial).clone();
                 const hex = clonedMat.color.getHex();
-                if (hex === 0x9a3412 || hex === 0x7c2d12 || hex === 0x56693d) {
+                if (clonedMat.name === 'clan_tint' || hex === 0x9a3412 || hex === 0x7c2d12 || hex === 0x56693d) {
                   clonedMat.color.copy(tint);
                 }
                 m.material = clonedMat;
@@ -2605,6 +2950,15 @@ export function Board3DView({
               }
             });
             squadGroup.add(w);
+            warriorRigs.push({
+              root: w,
+              tx,
+              tz,
+              rArm: w.getObjectByName('right_arm_weapon') ?? null,
+              lArm: w.getObjectByName('left_arm_shield') ?? null,
+              head: w.getObjectByName('head_group') ?? null,
+              phase: fi * 0.27 + seeded(anchorX + fi * 11) * 0.3,
+            });
           });
 
           // ALWAYS show crystal-clear bold heraldic count shield on EVERY squad (even 1!)
@@ -2614,14 +2968,70 @@ export function Board3DView({
           countShield.position.set(0, 0.78 * scaleFactor + 0.18, 0);
           squadGroup.add(countShield);
 
-          // Subtle alive idle breathing on the warrior squad!
-          animatedRefs.current.push({
-            obj: squadGroup,
-            mode: 'breathe',
-            baseY: topY,
-            phase: seeded(anchorX * 7 + anchorZ * 11),
-            targetScale: 1,
-          });
+          // Select grounded animation: Articulated Weapon Clash > Disk-Hidden March > Grounded Muster > Idle Breathe!
+          const prevCount = prevUnitsMap?.get(uKey)?.count ?? 0;
+          const increased = !isInitialUnits && count > prevCount;
+          const fromPool = decreasedByPlayer.get(pid);
+          const marchSource = increased && fromPool && fromPool.length > 0 ? fromPool.shift()! : null;
+
+          // Detect opponent kind for battle-specific weapon choreography!
+          const abBattle = state.activeBattle;
+          const oppCr = abBattle?.territoryId === t.id && abBattle.creatureId
+            ? state.creatures.find((cc) => cc.id === abBattle.creatureId)
+            : null;
+          const fightKind: 'viking' | 'wolf' | 'brown_bear' | 'draugr' | 'fallen_valkyrie' = oppCr?.kind ?? 'viking';
+
+          if (battleTid === t.id && battleCenter) {
+            const clashDir = new THREE.Vector3(battleCenter.x - anchorX, 0, battleCenter.z - anchorZ);
+            if (clashDir.lengthSq() < 0.001) clashDir.set(1, 0, 0);
+            clashDir.normalize();
+            squadGroup.rotation.y = Math.atan2(clashDir.x, clashDir.z);
+            animatedRefs.current.push({
+              obj: squadGroup,
+              mode: 'combatClash',
+              baseY: topY,
+              phase: seeded(anchorX * 3 + anchorZ * 5),
+              worldPos: new THREE.Vector3(anchorX, topY, anchorZ),
+              clashDir,
+              fightKind,
+              warriors: warriorRigs,
+            });
+          } else if (marchSource) {
+            disc.visible = false; // Hide clan circle while moving; restore once settled!
+            squadGroup.position.set(marchSource.x, topY, marchSource.z);
+            animatedRefs.current.push({
+              obj: squadGroup,
+              mode: 'unitMarch',
+              baseY: topY,
+              phase: 0,
+              from: new THREE.Vector3(marchSource.x, topY, marchSource.z),
+              to: new THREE.Vector3(anchorX, topY, anchorZ),
+              startedAt: clockRef.current?.elapsedTime ?? 0,
+              duration: 2.4,
+              disc,
+            });
+          } else if (increased) {
+            disc.scale.setScalar(0.2);
+            animatedRefs.current.push({
+              obj: squadGroup,
+              mode: 'unitRecruit',
+              baseY: topY,
+              phase: 0,
+              startedAt: clockRef.current?.elapsedTime ?? 0,
+              duration: 2.2,
+              targetScale: 1,
+              disc,
+              warriors: warriorRigs,
+            });
+          } else {
+            animatedRefs.current.push({
+              obj: squadGroup,
+              mode: 'breathe',
+              baseY: topY,
+              phase: seeded(anchorX * 7 + anchorZ * 11),
+              targetScale: 1,
+            });
+          }
 
           group.add(squadGroup);
           pickablesRef.current.push(squadGroup);
@@ -2629,7 +3039,100 @@ export function Board3DView({
       }
     });
 
-    particlesRef.current?.setSmokeSources(smokeSources);
+    // === Load & place Bear Clan's physical Armored Bear Warchief: KAIJA (`regionWarchief`) ===
+    const chiefEntries: Array<{ rk: string; pid: string; count: number }> = [];
+    for (const [rk, pMap] of Object.entries(state.regionWarchief ?? {})) {
+      for (const [pid, n] of Object.entries(pMap)) {
+        if (n > 0) chiefEntries.push({ rk, pid, count: n });
+      }
+    }
+    if (chiefEntries.length > 0) {
+      loadGlbPrototype('creature_kaija').then((proto) => {
+        if (cancelled) return;
+        for (const ce of chiefEntries) {
+          const meta = regionMetaByKey.get(ce.rk);
+          const tid = rkToTerritory.get(ce.rk) ?? '';
+          const t = state.territories[tid];
+          if (!meta || !t) continue;
+          const pl = state.players.find((p) => p.id === ce.pid);
+          const clan = pl ? CLANS[pl.clanId] : null;
+          const tint = new THREE.Color(clan?.color ?? '#06b6d4');
+          const baseAnchor = computedUnitAnchors.get(`${ce.rk}|${ce.pid}`);
+          let kx = baseAnchor ? baseAnchor.x + 0.34 : worldFromSvg(t.centroid.x, t.centroid.y).x + 0.30;
+          let kz = baseAnchor ? baseAnchor.z + 0.16 : worldFromSvg(t.centroid.x, t.centroid.y).z + 0.18;
+          for (const cv of caveWorldPositions) {
+            const dx = kx - cv.x;
+            const dz = kz - cv.z;
+            const dist = Math.hypot(dx, dz);
+            if (dist < 0.62) {
+              kx = cv.x + (dist > 0.02 ? dx / dist : 0.78) * 0.62;
+              kz = cv.z + (dist > 0.02 ? dz / dist : 0.62) * 0.62;
+            }
+          }
+
+          const clone = proto.clone(true);
+          const box = new THREE.Box3().setFromObject(clone);
+          const sz = box.getSize(new THREE.Vector3());
+          const center = box.getCenter(new THREE.Vector3());
+          const sc = 0.66 / Math.max(sz.y, sz.x, sz.z * 0.85, 0.01);
+          clone.scale.setScalar(sc);
+          clone.position.set(-center.x * sc, -box.min.y * sc, -center.z * sc);
+          clone.rotation.y = 0.35;
+          clone.traverse((child) => {
+            if ((child as THREE.Mesh).isMesh) {
+              const m = child as THREE.Mesh;
+              m.castShadow = true;
+              m.receiveShadow = true;
+              const mat = m.material as THREE.MeshStandardMaterial;
+              if (mat && mat.name === 'clan_tint') {
+                const cloned = mat.clone();
+                cloned.color.copy(tint);
+                m.material = cloned;
+              }
+            }
+          });
+
+          const kGroup = new THREE.Group();
+          kGroup.position.set(kx, topY, kz);
+          kGroup.add(clone);
+          kGroup.add(createContactShadow(0.30));
+          const ring = new THREE.Mesh(
+            new THREE.RingGeometry(0.18, 0.27, 24),
+            new THREE.MeshBasicMaterial({ color: tint, side: THREE.DoubleSide, transparent: true, opacity: 0.92 }),
+          );
+          ring.rotation.x = -Math.PI / 2;
+          ring.position.y = 0.014;
+          kGroup.add(ring);
+          const kBadge = makeCountShieldSprite(2, clan?.color ?? '#06b6d4');
+          kBadge.position.set(0, 0.80, 0);
+          kGroup.add(kBadge);
+          kGroup.userData = {
+            territoryId: tid,
+            hoverInfo: {
+              title: 'Kaija (Armored Bear)',
+              tag: `${clan?.name ?? 'Bear Clan'} · Warchief · 2 STR`,
+              lines: [
+                'Counts as 2 Combat Strength in battle (+1 more when defending).',
+                'Regular warriors are always lost before Kaija.',
+                `Territory: ${t.name}`,
+              ],
+              modelUrl: getModelSprite('creature_kaija'),
+            } satisfies HoverInfo,
+          };
+          animatedRefs.current.push({
+            obj: clone,
+            mode: 'breathe',
+            baseY: clone.position.y,
+            phase: seeded(kx * 5 + kz),
+            targetScale: sc,
+          });
+          group.add(kGroup);
+          pickablesRef.current.push(kGroup);
+        }
+      });
+    }
+
+    // All particle effects removed (no smoke/dust sources).
 
     return () => {
       cancelled = true;
@@ -2648,27 +3151,7 @@ export function Board3DView({
       </div>
 
       <div ref={hostRef} style={{ width: '100%', height: '100%' }} />
-
-      {hover && (
-        <div
-          className="hover-popover"
-          style={{
-            left: Math.min(window.innerWidth - 264, hover.x + 16),
-            top: Math.min(window.innerHeight - 150, hover.y + 16),
-          }}
-        >
-          {hover.info.modelUrl && <img src={hover.info.modelUrl} alt="" />}
-          <div className="hover-popover-body">
-            <div className="hover-popover-title">{hover.info.title}</div>
-            <div className="hover-popover-tag">{hover.info.tag}</div>
-            {hover.info.lines.filter(Boolean).map((line, i) => (
-              <div key={i} className="hover-popover-desc">
-                {line}
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
+      {hover && null}
     </div>
   );
 }
