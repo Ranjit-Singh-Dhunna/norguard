@@ -31,8 +31,9 @@ export function LandingBackdrop3D() {
 
     const camera = new THREE.PerspectiveCamera(40, initW / initH, 0.1, 320);
 
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(dpr);
     renderer.setSize(initW, initH);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = mood.exposure;
@@ -41,8 +42,14 @@ export function LandingBackdrop3D() {
     host.appendChild(renderer.domElement);
 
     const composer = new EffectComposer(renderer);
+    composer.setPixelRatio(dpr);
     composer.addPass(new RenderPass(scene, camera));
-    const bloomPass = new UnrealBloomPass(new THREE.Vector2(initW, initH), 0.2, 0.5, 1.18);
+    const bloomPass = new UnrealBloomPass(
+      new THREE.Vector2(Math.max(1, Math.floor(initW * 0.5)), Math.max(1, Math.floor(initH * 0.5))),
+      0.2,
+      0.5,
+      1.18,
+    );
     composer.addPass(bloomPass);
     composer.addPass(new OutputPass());
 
@@ -95,7 +102,7 @@ export function LandingBackdrop3D() {
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
       composer.setSize(w, h);
-      bloomPass.resolution.set(w, h);
+      bloomPass.resolution.set(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5)));
       water.setReflectionSize(w, h);
     };
     const ro = new ResizeObserver(onResize);
@@ -103,9 +110,11 @@ export function LandingBackdrop3D() {
 
     const clock = new THREE.Clock();
     let rafId = 0;
+    let frameIdx = 0;
 
     const animate = () => {
       rafId = requestAnimationFrame(animate);
+      frameIdx++;
       const dt = Math.min(clock.getDelta(), 0.05);
       const t = clock.elapsedTime;
 
@@ -122,8 +131,10 @@ export function LandingBackdrop3D() {
       camera.lookAt(Math.sin(t * 0.05) * 1.8, 0, 1.5);
       camera.updateMatrixWorld();
 
-      // Real-time planar reflection pass (mountains, islands, ships & beacon glow reflected in the sea!)
-      water.renderPlanarReflection(renderer, scene, camera, 0, [volumetric.group]);
+      // Update planar reflection every 2nd frame (soft water ripples hide 30fps reflection seamlessly!)
+      if (frameIdx % 2 === 1) {
+        water.renderPlanarReflection(renderer, scene, camera, 0, [volumetric.group]);
+      }
 
       composer.render();
     };

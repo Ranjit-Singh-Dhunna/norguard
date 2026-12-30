@@ -62,7 +62,7 @@ const ASSETS: AssetSpec[] = [
 const loader = new GLTFLoader();
 const rawCache = new Map<string, Promise<THREE.Group>>();
 
-const MODEL_REV = '20261224-r30-islands-kaija';
+const MODEL_REV = '20261230-r32-perf';
 function loadGlbRaw(id: string): Promise<THREE.Group> {
   let p = rawCache.get(id);
   if (!p) {

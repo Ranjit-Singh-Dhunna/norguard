@@ -4,7 +4,6 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
-import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
@@ -581,7 +580,7 @@ function build3DPointerBeacon(color: number, x: number, y: number, z: number): {
 const glbCache = new Map<string, Promise<THREE.Group>>();
 const sharedLoader = new GLTFLoader();
 
-const MODEL_REV = '20261224-r30-islands-kaija';
+const MODEL_REV = '20261230-r32-perf';
 function loadGlbPrototype(modelId: string): Promise<THREE.Group> {
   let p = glbCache.get(modelId);
   if (!p) {
@@ -1099,8 +1098,9 @@ export function Board3DView({
     camera.position.set(0, 6.2, 7.6);
     cameraRef.current = camera;
 
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(dpr);
     renderer.setSize(host.clientWidth || 800, host.clientHeight || 600);
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -1117,58 +1117,17 @@ export function Board3DView({
     scene.environment = envRT.texture;
     scene.environmentIntensity = 0.22;
 
-    // Post-processing: GTAO ambient occlusion + selective HDR emissive bloom (matte tiles never glow!)
+    // Post-processing: static models already have Cycles AO baked in, so skip the expensive
+    // per-frame GTAO depth/normal prepass and run selective HDR bloom at half resolution!
     const initW = Math.max(host.clientWidth || 800, 1);
     const initH = Math.max(host.clientHeight || 600, 1);
     const composer = new EffectComposer(renderer);
+    composer.setPixelRatio(dpr);
     const renderPass = new RenderPass(scene, camera);
     composer.addPass(renderPass);
 
-    const gtaoPass = new GTAOPass(scene, camera, initW, initH);
-    gtaoPass.output = GTAOPass.OUTPUT.Default;
-    gtaoPass.blendIntensity = 0.58;
-    gtaoPass.updateGtaoMaterial({
-      radius: 0.42,
-      distanceExponent: 1.35,
-      thickness: 0.9,
-      distanceFallOff: 0.9,
-      scale: 1.0,
-      samples: 12,
-    });
-    gtaoPass.updatePdMaterial({
-      lumaPhi: 10,
-      depthPhi: 2,
-      normalPhi: 3,
-      radius: 4,
-      radiusExponent: 1,
-      rings: 2,
-      samples: 12,
-    });
-    // CRITICAL: Hide Sprites, Points, volumetric shafts & ocean during GTAO depth/normal prepass
-    // so round badges NEVER render a dark square quad behind them & sea never gets ghost seams!
-    const origGtaoRender = gtaoPass.render.bind(gtaoPass);
-    gtaoPass.render = (r, wb, rb, dt, ma) => {
-      const hidden: THREE.Object3D[] = [];
-      scene.traverse((o) => {
-        if (!o.visible) return;
-        if (
-          o.userData?.noAO ||
-          o instanceof THREE.Sprite ||
-          o instanceof THREE.Points ||
-          o.name === 'norguard-volumetric-rays' ||
-          o.name === 'nordic-ocean'
-        ) {
-          o.visible = false;
-          hidden.push(o);
-        }
-      });
-      origGtaoRender(r, wb, rb, dt, ma);
-      for (const o of hidden) o.visible = true;
-    };
-    composer.addPass(gtaoPass);
-
     const bloomPass = new UnrealBloomPass(
-      new THREE.Vector2(initW, initH),
+      new THREE.Vector2(Math.max(1, Math.floor(initW * 0.5)), Math.max(1, Math.floor(initH * 0.5))),
       0.22,
       0.5,
       1.15, // selective threshold: sun disc, flames, beacons & glowing runes bloom; tiles stay matte!
@@ -1214,8 +1173,8 @@ export function Board3DView({
     sun.shadow.camera.bottom = -16;
     sun.shadow.bias = -0.00035;
     sun.shadow.normalBias = 0.022;
-    sun.shadow.radius = 3.6;
-    sun.shadow.blurSamples = 12;
+    sun.shadow.radius = 3.2;
+    sun.shadow.blurSamples = 6;
     scene.add(sun);
     scene.add(sun.target);
 
@@ -1353,21 +1312,30 @@ export function Board3DView({
       downX = e.clientX;
       downY = e.clientY;
     };
+    let pendingMoveEvent: PointerEvent | null = null;
+    let moveRaf = 0;
     const onPointerMove = (e: PointerEvent) => {
-      const res = getHit(e);
-      if (!res) {
-        renderer.domElement.style.cursor = 'grab';
-        setHover(null);
-        return;
-      }
-      const { obj } = res;
-      if (obj.userData?.tileHit || obj.userData?.placement || obj.userData?.territoryId || obj.userData?.slotRegionKey || obj.userData?.rotateTo !== undefined) {
-        renderer.domElement.style.cursor = 'pointer';
-      } else {
-        renderer.domElement.style.cursor = 'grab';
-      }
-      // Hover tooltip popovers completely disabled per user request!
-      setHover(null);
+      // Skip expensive recursive raycasting while actively dragging/panning the camera
+      if (e.buttons !== 0) return;
+      pendingMoveEvent = e;
+      if (moveRaf) return;
+      moveRaf = requestAnimationFrame(() => {
+        moveRaf = 0;
+        const ev = pendingMoveEvent;
+        pendingMoveEvent = null;
+        if (!ev) return;
+        const res = getHit(ev);
+        if (!res) {
+          renderer.domElement.style.cursor = 'grab';
+          return;
+        }
+        const { obj } = res;
+        if (obj.userData?.tileHit || obj.userData?.placement || obj.userData?.territoryId || obj.userData?.slotRegionKey || obj.userData?.rotateTo !== undefined) {
+          renderer.domElement.style.cursor = 'pointer';
+        } else {
+          renderer.domElement.style.cursor = 'grab';
+        }
+      });
     };
     const onPointerUp = (e: PointerEvent) => {
       if (Math.hypot(e.clientX - downX, e.clientY - downY) > 6) return;
@@ -1404,8 +1372,7 @@ export function Board3DView({
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
       composer.setSize(w, h);
-      gtaoPass.setSize(w, h);
-      bloomPass.resolution.set(w, h);
+      bloomPass.resolution.set(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5)));
       nordicWater.setReflectionSize(w, h);
     };
     const ro = new ResizeObserver(onResize);
@@ -1419,9 +1386,11 @@ export function Board3DView({
     const tmpSunPos = new THREE.Vector3();
     const tmpSunWorldPos = new THREE.Vector3();
     let rafId = 0;
+    let frameIdx = 0;
 
     const animate = () => {
       rafId = requestAnimationFrame(animate);
+      frameIdx++;
       const dt = Math.min(clock.getDelta(), 0.05);
       const t = clock.elapsedTime;
       const bc = boardCenterVecRef.current;
@@ -1780,14 +1749,17 @@ export function Board3DView({
       }
       controls.update();
       camera.updateMatrixWorld();
-      // Real-time planar reflection pass (mountains, hero islands, sailing longships & tiles!)
-      nordicWater.renderPlanarReflection(renderer, scene, camera, WATER_Y, [volumetric.group]);
+      // Update planar reflection every 2nd frame (soft water ripples hide 30fps reflection seamlessly!)
+      if (frameIdx % 2 === 1) {
+        nordicWater.renderPlanarReflection(renderer, scene, camera, WATER_Y, [volumetric.group]);
+      }
       composer.render();
     };
     animate();
 
     return () => {
       cancelAnimationFrame(rafId);
+      if (moveRaf) cancelAnimationFrame(moveRaf);
       ro.disconnect();
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
@@ -1799,7 +1771,6 @@ export function Board3DView({
       nordicWater.dispose();
       envRT.dispose();
       pmrem.dispose();
-      gtaoPass.dispose();
       composer.dispose();
       controls.dispose();
       renderer.dispose();
@@ -2108,9 +2079,6 @@ export function Board3DView({
           }
         });
         if (dec.kind === 'campfire') {
-          const glow = new THREE.PointLight(0xff9b3d, 1.4, 3.2, 1.6);
-          glow.position.set(0, 0.3, 0);
-          obj.add(glow);
           const lx = (dec.x / 100 - b.width / 2) * CELL_SIZE;
           const lz = (dec.y / 100 - b.height / 2) * CELL_SIZE;
           const rad = (pt.rotation * Math.PI) / 180;
@@ -2552,13 +2520,6 @@ export function Board3DView({
           });
         }
 
-        // Warm cozy hearth point light inside Longhouse & Forge!
-        if (b.defId === 'longhouse' || b.defId === 'forge') {
-          const hearth = new THREE.PointLight(0xffa042, 0.9, 2.2, 1.8);
-          hearth.position.set(pos.x, topY + 0.28, pos.z);
-          group.add(hearth);
-        }
-
         // Real-life 3.2s bottom-up construction: timber scaffolding rises first, then walls/roof assemble upward!
         const bKey = `${b.regionKey}:${b.defId}`;
         if (!isInitialBuildings && !prevBuildingKeys.has(bKey)) {
@@ -2870,6 +2831,7 @@ export function Board3DView({
       ? worldFromSvg(state.territories[battleTid]!.centroid.x, state.territories[battleTid]!.centroid.y)
       : null;
 
+    const warriorMatCache = new Map<string, THREE.MeshStandardMaterial>();
     loadGlbPrototype('viking_warrior').then((proto) => {
       if (cancelled) return;
       for (const [rk, pMap] of regionUnitList) {
@@ -2939,12 +2901,18 @@ export function Board3DView({
             w.traverse((child) => {
               if ((child as THREE.Mesh).isMesh) {
                 const m = child as THREE.Mesh;
-                const clonedMat = (m.material as THREE.MeshStandardMaterial).clone();
-                const hex = clonedMat.color.getHex();
-                if (clonedMat.name === 'clan_tint' || hex === 0x9a3412 || hex === 0x7c2d12 || hex === 0x56693d) {
-                  clonedMat.color.copy(tint);
+                const origMat = m.material as THREE.MeshStandardMaterial;
+                const hex = origMat.color.getHex();
+                if (origMat.name === 'clan_tint' || hex === 0x9a3412 || hex === 0x7c2d12 || hex === 0x56693d) {
+                  const key = `${origMat.uuid}:${tint.getHexString()}`;
+                  let cached = warriorMatCache.get(key);
+                  if (!cached) {
+                    cached = origMat.clone();
+                    cached.color.copy(tint);
+                    warriorMatCache.set(key, cached);
+                  }
+                  m.material = cached;
                 }
-                m.material = clonedMat;
                 m.castShadow = true;
                 m.receiveShadow = true;
               }
@@ -3136,6 +3104,8 @@ export function Board3DView({
 
     return () => {
       cancelled = true;
+      cliffMat.dispose();
+      lipMat.dispose();
     };
   }, [state, sourceTerritoryIds, destTerritoryIds, selectedTerritoryId, highlightColor, highlightSlotRegionKeys, filteredGhosts, explorePlacements, exploreRotation, activeCreatureMove, creatureReplay, recentClosedIds]);
 

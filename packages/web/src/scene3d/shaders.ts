@@ -487,8 +487,8 @@ export function createNordicWater(): {
   mesh.name = 'nordic-ocean';
 
   const setReflectionSize = (width: number, height: number) => {
-    const rw = Math.max(256, Math.min(1024, Math.floor(width * 0.5)));
-    const rh = Math.max(256, Math.min(1024, Math.floor(height * 0.5)));
+    const rw = Math.max(256, Math.min(480, Math.floor(width * 0.35)));
+    const rh = Math.max(256, Math.min(480, Math.floor(height * 0.35)));
     if (reflectRT.width !== rw || reflectRT.height !== rh) {
       reflectRT.setSize(rw, rh);
     }
