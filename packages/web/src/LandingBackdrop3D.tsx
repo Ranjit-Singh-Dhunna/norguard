@@ -96,6 +96,7 @@ export function LandingBackdrop3D() {
 
     const animate = () => {
       rafId = requestAnimationFrame(animate);
+      if (document.hidden) return;
       frameIdx++;
       const dt = Math.min(clock.getDelta(), 0.05);
       const t = clock.elapsedTime;
@@ -113,8 +114,8 @@ export function LandingBackdrop3D() {
       camera.lookAt(Math.sin(t * 0.05) * 1.8, 0, 1.5);
       camera.updateMatrixWorld();
 
-      // Update planar reflection every 4th frame (soft water ripples hide low-rate reflection!)
-      if (frameIdx % 4 === 1) {
+      // Update planar reflection every 10th frame (~6Hz — soft water ripples keep it seamless!)
+      if (frameIdx % 10 === 1) {
         water.renderPlanarReflection(renderer, scene, camera, 0, [volumetric.group]);
       }
 

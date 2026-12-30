@@ -62,7 +62,7 @@ const ASSETS: AssetSpec[] = [
 const loader = new GLTFLoader();
 const rawCache = new Map<string, Promise<THREE.Group>>();
 
-const MODEL_REV = '20261230-r33-turbo';
+const MODEL_REV = '20261230-r34-ram';
 function loadGlbRaw(id: string): Promise<THREE.Group> {
   let p = rawCache.get(id);
   if (!p) {

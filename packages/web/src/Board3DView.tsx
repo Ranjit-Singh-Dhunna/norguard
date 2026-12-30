@@ -14,7 +14,7 @@ import {
 } from '@norguard/engine';
 import { assetUrl } from './assetUrl';
 import type { HoverInfo } from './BoardView';
-import { getModelSprite, useModelSprites } from './modelSprites';
+import { getModelSprite } from './modelSprites';
 import {
   makeCountShieldSprite,
   makeCreatureBadgeSprite,
@@ -81,7 +81,8 @@ function createTileCanvases(
 ): { colorCanvas: HTMLCanvasElement; bumpCanvas: HTMLCanvasElement; pxPerCell: number } {
   const def = TILES[tileId]!;
   const b = getTileBounds(def);
-  const pxPerCell = 512;
+  // 256px/cell cuts tile canvas & GPU top/bump VRAM by 4x while staying crisp on board tiles!
+  const pxPerCell = 256;
   const c = document.createElement('canvas');
   c.width = b.width * pxPerCell;
   c.height = b.height * pxPerCell;
@@ -573,10 +574,11 @@ function build3DPointerBeacon(color: number, x: number, y: number, z: number): {
   return { group, arrow };
 }
 
+const EMPTY_GHOSTS: PlacedTile[] = [];
 const glbCache = new Map<string, Promise<THREE.Group>>();
 const sharedLoader = new GLTFLoader();
 
-const MODEL_REV = '20261230-r33-turbo';
+const MODEL_REV = '20261230-r34-ram';
 function loadGlbPrototype(modelId: string): Promise<THREE.Group> {
   let p = glbCache.get(modelId);
   if (!p) {
@@ -635,6 +637,11 @@ function samplePathSegments(svgPath: string, spacingSvgUnits = 26): Array<{ x: n
   }
   return out;
 }
+
+let sharedRockPostMat: THREE.MeshStandardMaterial | null = null;
+let sharedBastionPostMat: THREE.MeshStandardMaterial | null = null;
+let sharedBastionPostGeo: THREE.BoxGeometry | null = null;
+let sharedRockPostGeo: THREE.DodecahedronGeometry | null = null;
 
 /** Places real 3D normal/rough wall segments along every internal & outer bordered edge of a tile */
 function attach3DBorderWalls(
@@ -725,17 +732,20 @@ function attach3DBorderWalls(
       tileGroup.add(seg);
     }
 
-    // Matching corner junction capstones (basalt rock for 1pt ridge, walnut bastion pillar for 2pt wall!)
-    const rockPostMat = new THREE.MeshStandardMaterial({ color: 0x525d66, roughness: 0.9, flatShading: true });
-    const bastionPostMat = new THREE.MeshStandardMaterial({ color: 0x6e4326, roughness: 0.82, flatShading: true });
-    const bastionPostGeo = new THREE.BoxGeometry(0.088 * scaleMult, 0.30 * scaleMult, 0.088 * scaleMult);
-    const rockPostGeo = new THREE.DodecahedronGeometry(0.086 * scaleMult, 0);
+    // Matching corner junction capstones (hoisted singletons — zero per-tile allocs!)
+    if (!sharedRockPostMat) {
+      sharedRockPostMat = new THREE.MeshStandardMaterial({ color: 0x525d66, roughness: 0.9, flatShading: true });
+      sharedBastionPostMat = new THREE.MeshStandardMaterial({ color: 0x6e4326, roughness: 0.82, flatShading: true });
+      sharedBastionPostGeo = new THREE.BoxGeometry(0.088, 0.30, 0.088);
+      sharedRockPostGeo = new THREE.DodecahedronGeometry(0.086, 0);
+    }
     for (const j of junctions.values()) {
       const isRough = j.kind === 'rough';
       const post = new THREE.Mesh(
-        isRough ? bastionPostGeo : rockPostGeo,
-        isRough ? bastionPostMat : rockPostMat,
+        isRough ? sharedBastionPostGeo! : sharedRockPostGeo!,
+        isRough ? sharedBastionPostMat! : sharedRockPostMat!,
       );
+      post.scale.setScalar(scaleMult);
       post.position.set(
         (j.x / 100 - b.width / 2) * CELL_SIZE,
         topY + (isRough ? 0.145 : 0.075) * scaleMult,
@@ -979,6 +989,8 @@ export function Board3DView({
     ((coords: Array<{ x: number; y: number; w: number; h: number }>, cellSize: number) => void) | null
   >(null);
   const targetMoodRef = useRef<SceneMood>(SCENE_MOODS['day']!);
+  const shadowDirtyRef = useRef(true);
+  const shadowRefreshUntilRef = useRef(0);
   const [recentClosedIds, setRecentClosedIds] = useState<Set<string>>(new Set());
   const [panMode, setPanMode] = useState(true);
   const [hover, setHover] = useState<{ info: HoverInfo; x: number; y: number } | null>(null);
@@ -986,14 +998,16 @@ export function Board3DView({
   const callbacksRef = useRef({ onSelectTerritory, onSelectSlot, onSelectPlacement, onSelectRotation });
   callbacksRef.current = { onSelectTerritory, onSelectSlot, onSelectPlacement, onSelectRotation };
 
-  const clanColors = useMemo(() => state.players.map((p) => CLANS[p.clanId].color), [state.players]);
-  useModelSprites(clanColors);
-
   const filteredGhosts = useMemo(() => {
-    if (!explorePlacements) return [];
+    if (!explorePlacements || explorePlacements.length === 0) return EMPTY_GHOSTS;
     const exact = explorePlacements.filter((p) => p.rotation === exploreRotation);
     return exact.length > 0 ? exact : explorePlacements;
   }, [explorePlacements, exploreRotation]);
+  const creatureReplayRef = useRef(creatureReplay);
+  creatureReplayRef.current = creatureReplay;
+  const creatureReplayKey = creatureReplay
+    ? `${creatureReplay.activeIndex}:${creatureReplay.events.length}`
+    : '';
 
   const boardCenter = useMemo(() => {
     let minX = Infinity;
@@ -1098,7 +1112,9 @@ export function Board3DView({
     renderer.setPixelRatio(dpr);
     renderer.setSize(host.clientWidth || 800, host.clientHeight || 600);
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
+    renderer.shadowMap.autoUpdate = false;
+    renderer.shadowMap.needsUpdate = true;
     renderer.localClippingEnabled = true;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = initialMood.exposure;
@@ -1361,14 +1377,19 @@ export function Board3DView({
     clockRef.current = clock;
     const fwd = new THREE.Vector3();
     const right = new THREE.Vector3();
+    const panMove = new THREE.Vector3();
     const tmpColor = new THREE.Color();
     const tmpSunPos = new THREE.Vector3();
     const tmpSunWorldPos = new THREE.Vector3();
+    const lastReflCamPos = new THREE.Vector3(999, 999, 999);
+    const lastReflCamQuat = new THREE.Quaternion();
+    let lastReflAtMs = 0;
     let rafId = 0;
     let frameIdx = 0;
 
     const animate = () => {
       rafId = requestAnimationFrame(animate);
+      if (document.hidden) return;
       frameIdx++;
       const dt = Math.min(clock.getDelta(), 0.05);
       const t = clock.elapsedTime;
@@ -1447,14 +1468,14 @@ export function Board3DView({
         fwd.y = 0;
         fwd.normalize();
         right.crossVectors(fwd, camera.up).normalize();
-        const move = new THREE.Vector3();
-        if (keysDown.has('w') || keysDown.has('arrowup')) move.addScaledVector(fwd, panAmount);
-        if (keysDown.has('s') || keysDown.has('arrowdown')) move.addScaledVector(fwd, -panAmount);
-        if (keysDown.has('d') || keysDown.has('arrowright')) move.addScaledVector(right, panAmount);
-        if (keysDown.has('a') || keysDown.has('arrowleft')) move.addScaledVector(right, -panAmount);
-        if (move.lengthSq() > 0) {
-          camera.position.add(move);
-          controls.target.add(move);
+        panMove.set(0, 0, 0);
+        if (keysDown.has('w') || keysDown.has('arrowup')) panMove.addScaledVector(fwd, panAmount);
+        if (keysDown.has('s') || keysDown.has('arrowdown')) panMove.addScaledVector(fwd, -panAmount);
+        if (keysDown.has('d') || keysDown.has('arrowright')) panMove.addScaledVector(right, panAmount);
+        if (keysDown.has('a') || keysDown.has('arrowleft')) panMove.addScaledVector(right, -panAmount);
+        if (panMove.lengthSq() > 0) {
+          camera.position.add(panMove);
+          controls.target.add(panMove);
         }
       }
 
@@ -1728,9 +1749,36 @@ export function Board3DView({
       }
       controls.update();
       camera.updateMatrixWorld();
-      // Update planar reflection every 4th frame (huge GPU savings, still reflects moving ships & clouds!)
-      if (frameIdx % 4 === 1) {
+
+      // Re-render shadow map ONLY when the scene actually changed (rebuilds, active animations, mood shift)
+      const nowMs = performance.now();
+      const hasMotion = animatedRefs.current.some(
+        (a) =>
+          a.mode === 'tileDrop' ||
+          a.mode === 'buildCraft' ||
+          a.mode === 'unitMarch' ||
+          a.mode === 'unitRecruit' ||
+          a.mode === 'combatClash' ||
+          a.mode === 'creatureArc' ||
+          a.mode === 'popIn' ||
+          a.mode === 'delayReveal',
+      );
+      if (shadowDirtyRef.current || nowMs < shadowRefreshUntilRef.current || (hasMotion && frameIdx % 4 === 0)) {
+        if (shadowDirtyRef.current || frameIdx % 8 === 0) {
+          renderer.shadowMap.needsUpdate = true;
+          shadowDirtyRef.current = false;
+        }
+      }
+
+      // Re-render planar water reflection only when camera moved or every ~12 frames (with 100ms cooldown)
+      const camMoved =
+        lastReflCamPos.distanceToSquared(camera.position) > 0.02 ||
+        1 - Math.abs(lastReflCamQuat.dot(camera.quaternion)) > 0.0005;
+      if ((camMoved && nowMs - lastReflAtMs > 100) || frameIdx % 12 === 1) {
         nordicWater.renderPlanarReflection(renderer, scene, camera, WATER_Y, [volumetric.group]);
+        lastReflCamPos.copy(camera.position);
+        lastReflCamQuat.copy(camera.quaternion);
+        lastReflAtMs = nowMs;
       }
       renderer.render(scene, camera);
     };
@@ -1758,6 +1806,7 @@ export function Board3DView({
   // Keep mood synced dynamically with game phase (Fjord -> Harvest Sunset -> Winter Aurora -> Creature Dusk)
   useEffect(() => {
     targetMoodRef.current = getMoodForPhase(state.phase, state.year, Boolean(state.activeBattle), 'fjord');
+    shadowDirtyRef.current = true;
   }, [state.phase, state.year, state.activeBattle]);
 
   useEffect(() => {
@@ -1783,6 +1832,9 @@ export function Board3DView({
     const group = sceneObjectsRef.current;
     if (!group) return;
     let cancelled = false;
+    shadowDirtyRef.current = true;
+    shadowRefreshUntilRef.current = performance.now() + 1800;
+    const disposables: Array<{ dispose: () => void }> = [];
 
     while (group.children.length > 0) {
       group.remove(group.children[0]!);
@@ -1959,6 +2011,7 @@ export function Board3DView({
           roughness: 0.86,
           metalness: 0.03,
         });
+        disposables.push(cellTopTex, cellBumpTex, cellTopMat);
 
         // Sculpted rocky sea-cliff plunging BELOW waterline; slight overlap on interior edges eliminates ALL tile seams!
         const cliffHeight = TILE_HEIGHT + 0.28;
@@ -1968,6 +2021,7 @@ export function Board3DView({
           idx * 41 + cell.x * 7 + cell.y * 13,
           exposed,
         );
+        disposables.push(cliffGeo);
         const cliff = new THREE.Mesh(cliffGeo, cliffMat);
         cliff.position.set(localX, WATER_Y + TILE_HEIGHT - cliffHeight / 2 - 0.06, localZ);
         cliff.castShadow = true;
@@ -1975,8 +2029,10 @@ export function Board3DView({
         tileGroup.add(cliff);
 
         // Overhanging beveled mossy grass cap with exact per-cell UV slice!
+        const capGeo = new THREE.BoxGeometry(CELL_SIZE + 0.008, 0.088, CELL_SIZE + 0.008);
+        disposables.push(capGeo);
         const cap = new THREE.Mesh(
-          new THREE.BoxGeometry(CELL_SIZE + 0.008, 0.088, CELL_SIZE + 0.008),
+          capGeo,
           [lipMat, lipMat, cellTopMat, lipMat, lipMat, lipMat],
         );
         cap.position.set(localX, WATER_Y + TILE_HEIGHT - 0.044, localZ);
@@ -2009,6 +2065,16 @@ export function Board3DView({
           hasSnow,
         );
         tileGroup.add(trim);
+        disposables.push({
+          dispose: () => {
+            trim.traverse((ch) => {
+              const m = ch as THREE.Mesh;
+              if (m.isMesh && m.geometry && !m.geometry.userData?.shared) {
+                m.geometry.dispose();
+              }
+            });
+          },
+        });
       }
 
       // Compute safe building slot positions FIRST so landmarks, resources & troops never overlap them!
@@ -2235,8 +2301,9 @@ export function Board3DView({
           emissiveIntensity: 0.06,
           roughness: 0.88,
         });
+        const gSlabGeo = new THREE.BoxGeometry(CELL_SIZE - 0.06, 0.22, CELL_SIZE - 0.06);
         const gSlab = new THREE.Mesh(
-          new THREE.BoxGeometry(CELL_SIZE - 0.06, 0.22, CELL_SIZE - 0.06),
+          gSlabGeo,
           [cliffMat, cliffMat, gCellMat, cliffMat, cliffMat, cliffMat],
         );
         gSlab.position.set(localX, WATER_Y + 0.18, localZ);
@@ -2247,8 +2314,11 @@ export function Board3DView({
         pickablesRef.current.push(gSlab);
 
         // Crisp glowing perimeter frame instead of covering the tile art!
-        const edges = new THREE.EdgesGeometry(new THREE.BoxGeometry(CELL_SIZE - 0.02, 0.26, CELL_SIZE - 0.02));
-        const wire = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: 0xfde047 }));
+        const wireBoxGeo = new THREE.BoxGeometry(CELL_SIZE - 0.02, 0.26, CELL_SIZE - 0.02);
+        const edges = new THREE.EdgesGeometry(wireBoxGeo);
+        const wireMat = new THREE.LineBasicMaterial({ color: 0xfde047 });
+        const wire = new THREE.LineSegments(edges, wireMat);
+        disposables.push(gCellTex, gCellMat, gSlabGeo, wireBoxGeo, edges, wireMat);
         wire.position.set(localX, WATER_Y + 0.18, localZ);
         gGroup.add(wire);
       }
@@ -2853,10 +2923,10 @@ export function Board3DView({
           squadGroup.add(createContactShadow(0.32 * scaleFactor));
 
           // Crisp clan-colored ground shield ring so players instantly tell WHICH sub-region holds their army!
-          const disc = new THREE.Mesh(
-            new THREE.RingGeometry(0.18 * scaleFactor, 0.28 * scaleFactor, 24),
-            new THREE.MeshBasicMaterial({ color: tint, side: THREE.DoubleSide, transparent: true, opacity: 0.9 }),
-          );
+          const discGeo = new THREE.RingGeometry(0.18 * scaleFactor, 0.28 * scaleFactor, 20);
+          const discMat = new THREE.MeshBasicMaterial({ color: tint, side: THREE.DoubleSide, transparent: true, opacity: 0.9 });
+          disposables.push(discGeo, discMat);
+          const disc = new THREE.Mesh(discGeo, discMat);
           disc.rotation.x = -Math.PI / 2;
           disc.position.y = 0.015;
           squadGroup.add(disc);
@@ -3039,10 +3109,10 @@ export function Board3DView({
           kGroup.position.set(kx, topY, kz);
           kGroup.add(clone);
           kGroup.add(createContactShadow(0.30));
-          const ring = new THREE.Mesh(
-            new THREE.RingGeometry(0.18, 0.27, 24),
-            new THREE.MeshBasicMaterial({ color: tint, side: THREE.DoubleSide, transparent: true, opacity: 0.92 }),
-          );
+          const kRingGeo = new THREE.RingGeometry(0.18, 0.27, 20);
+          const kRingMat = new THREE.MeshBasicMaterial({ color: tint, side: THREE.DoubleSide, transparent: true, opacity: 0.92 });
+          disposables.push(kRingGeo, kRingMat);
+          const ring = new THREE.Mesh(kRingGeo, kRingMat);
           ring.rotation.x = -Math.PI / 2;
           ring.position.y = 0.014;
           kGroup.add(ring);
@@ -3081,8 +3151,9 @@ export function Board3DView({
       cancelled = true;
       cliffMat.dispose();
       lipMat.dispose();
+      for (const d of disposables) d.dispose();
     };
-  }, [state, sourceTerritoryIds, destTerritoryIds, selectedTerritoryId, highlightColor, highlightSlotRegionKeys, filteredGhosts, explorePlacements, exploreRotation, activeCreatureMove, creatureReplay, recentClosedIds]);
+  }, [state, sourceTerritoryIds, destTerritoryIds, selectedTerritoryId, highlightColor, highlightSlotRegionKeys, filteredGhosts, explorePlacements, exploreRotation, activeCreatureMove, creatureReplayKey, recentClosedIds]);
 
   return (
     <div className="board-stage">

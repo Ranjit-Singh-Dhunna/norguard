@@ -6,6 +6,22 @@ import * as THREE from 'three';
  */
 
 const spriteTextureCache = new Map<string, THREE.CanvasTexture>();
+const spriteMaterialCache = new Map<string, THREE.SpriteMaterial>();
+
+function getCachedSpriteMaterial(key: string, builder: () => HTMLCanvasElement): THREE.SpriteMaterial {
+  const existing = spriteMaterialCache.get(key);
+  if (existing) return existing;
+  const tex = getCachedTexture(key, builder);
+  const mat = new THREE.SpriteMaterial({
+    map: tex,
+    transparent: true,
+    alphaTest: 0.2,
+    depthTest: true,
+    depthWrite: false,
+  });
+  spriteMaterialCache.set(key, mat);
+  return mat;
+}
 
 function getCachedTexture(key: string, builder: () => HTMLCanvasElement): THREE.CanvasTexture {
   const existing = spriteTextureCache.get(key);
@@ -25,7 +41,7 @@ function getCachedTexture(key: string, builder: () => HTMLCanvasElement): THREE.
  */
 export function makeCountShieldSprite(count: number, clanHex: string): THREE.Sprite {
   const key = `shield:${count}:${clanHex}`;
-  const tex = getCachedTexture(key, () => {
+  const mat = getCachedSpriteMaterial(key, () => {
     const c = document.createElement('canvas');
     c.width = 128;
     c.height = 128;
@@ -71,13 +87,6 @@ export function makeCountShieldSprite(count: number, clanHex: string): THREE.Spr
     return c;
   });
 
-  const mat = new THREE.SpriteMaterial({
-    map: tex,
-    transparent: true,
-    alphaTest: 0.2,
-    depthTest: true,
-    depthWrite: false,
-  });
   const sp = new THREE.Sprite(mat);
   sp.scale.set(0.24, 0.24, 1);
   sp.userData.noAO = true;
@@ -91,7 +100,7 @@ export function makeCountShieldSprite(count: number, clanHex: string): THREE.Spr
  */
 export function makeCreatureBadgeSprite(_shortName: string, strength: number): THREE.Sprite {
   const key = `cr-num:${strength}`;
-  const tex = getCachedTexture(key, () => {
+  const mat = getCachedSpriteMaterial(key, () => {
     const c = document.createElement('canvas');
     c.width = 128;
     c.height = 128;
@@ -132,13 +141,6 @@ export function makeCreatureBadgeSprite(_shortName: string, strength: number): T
     return c;
   });
 
-  const mat = new THREE.SpriteMaterial({
-    map: tex,
-    transparent: true,
-    alphaTest: 0.2,
-    depthTest: true,
-    depthWrite: false,
-  });
   const sp = new THREE.Sprite(mat);
   sp.scale.set(0.25, 0.25, 1);
   sp.userData.noAO = true;
@@ -158,7 +160,7 @@ export function makeCrispPillSprite(
   scaleY = 0.24,
 ): THREE.Sprite {
   const key = `pill:${text}:${bg}:${fg}:${border}`;
-  const tex = getCachedTexture(key, () => {
+  const mat = getCachedSpriteMaterial(key, () => {
     const c = document.createElement('canvas');
     c.width = 320;
     c.height = 84;
@@ -187,13 +189,6 @@ export function makeCrispPillSprite(
     return c;
   });
 
-  const mat = new THREE.SpriteMaterial({
-    map: tex,
-    transparent: true,
-    alphaTest: 0.2,
-    depthTest: true,
-    depthWrite: false,
-  });
   const sp = new THREE.Sprite(mat);
   sp.scale.set(scaleX, scaleY, 1);
   sp.userData.noAO = true;

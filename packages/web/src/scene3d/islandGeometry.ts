@@ -81,6 +81,76 @@ export function buildSculptedCliffGeometry(
  * - Overhanging moss/turf drapes, heather cushions, weathered driftwood & coastal shrubs
  * - Dramatic corner cliff buttress stacks & occasional offshore fjord sea-stacks
  */
+const coastalMatsCache = new Map<
+  boolean,
+  {
+    rockDeep: THREE.MeshStandardMaterial;
+    rockDark: THREE.MeshStandardMaterial;
+    rockMid: THREE.MeshStandardMaterial;
+    rockLit: THREE.MeshStandardMaterial;
+    mossMat: THREE.MeshStandardMaterial;
+    turfMat: THREE.MeshStandardMaterial;
+    shrubMat: THREE.MeshStandardMaterial;
+    woodMat: THREE.MeshStandardMaterial;
+    flowerMat: THREE.MeshStandardMaterial;
+  }
+>();
+
+function getCoastalMats(isSnow: boolean) {
+  let cached = coastalMatsCache.get(isSnow);
+  if (!cached) {
+    cached = {
+      rockDeep: new THREE.MeshStandardMaterial({
+        color: isSnow ? 0x4f606e : 0x3b4449,
+        roughness: 0.94,
+        flatShading: true,
+      }),
+      rockDark: new THREE.MeshStandardMaterial({
+        color: isSnow ? 0x647582 : 0x4e585d,
+        roughness: 0.92,
+        flatShading: true,
+      }),
+      rockMid: new THREE.MeshStandardMaterial({
+        color: isSnow ? 0x82929d : 0x6a7478,
+        roughness: 0.89,
+        flatShading: true,
+      }),
+      rockLit: new THREE.MeshStandardMaterial({
+        color: isSnow ? 0xa6b5be : 0x869094,
+        roughness: 0.86,
+        flatShading: true,
+      }),
+      mossMat: new THREE.MeshStandardMaterial({
+        color: isSnow ? 0xcadce4 : 0x4d7832,
+        roughness: 0.88,
+        flatShading: true,
+      }),
+      turfMat: new THREE.MeshStandardMaterial({
+        color: isSnow ? 0xe0ecf2 : 0x66883c,
+        roughness: 0.86,
+        flatShading: true,
+      }),
+      shrubMat: new THREE.MeshStandardMaterial({
+        color: isSnow ? 0xbdd2dc : 0x3f6b2c,
+        roughness: 0.9,
+        flatShading: true,
+      }),
+      woodMat: new THREE.MeshStandardMaterial({
+        color: 0x7c5a3c,
+        roughness: 0.88,
+        flatShading: true,
+      }),
+      flowerMat: new THREE.MeshStandardMaterial({
+        color: isSnow ? 0xedf6fa : 0xf4ecd0,
+        roughness: 0.82,
+        flatShading: true,
+      }),
+    };
+    coastalMatsCache.set(isSnow, cached);
+  }
+  return cached;
+}
+
 export function buildCoastalEdgeTrim(
   cellLocalX: number,
   cellLocalZ: number,
@@ -94,51 +164,8 @@ export function buildCoastalEdgeTrim(
   const g = new THREE.Group();
   const half = cellSize / 2;
 
-  const rockDeep = new THREE.MeshStandardMaterial({
-    color: isSnow ? 0x4f606e : 0x3b4449,
-    roughness: 0.94,
-    flatShading: true,
-  });
-  const rockDark = new THREE.MeshStandardMaterial({
-    color: isSnow ? 0x647582 : 0x4e585d,
-    roughness: 0.92,
-    flatShading: true,
-  });
-  const rockMid = new THREE.MeshStandardMaterial({
-    color: isSnow ? 0x82929d : 0x6a7478,
-    roughness: 0.89,
-    flatShading: true,
-  });
-  const rockLit = new THREE.MeshStandardMaterial({
-    color: isSnow ? 0xa6b5be : 0x869094,
-    roughness: 0.86,
-    flatShading: true,
-  });
-  const mossMat = new THREE.MeshStandardMaterial({
-    color: isSnow ? 0xcadce4 : 0x4d7832,
-    roughness: 0.88,
-    flatShading: true,
-  });
-  const turfMat = new THREE.MeshStandardMaterial({
-    color: isSnow ? 0xe0ecf2 : 0x66883c,
-    roughness: 0.86,
-    flatShading: true,
-  });
-  const shrubMat = new THREE.MeshStandardMaterial({
-    color: isSnow ? 0xbdd2dc : 0x3f6b2c,
-    roughness: 0.9,
-    flatShading: true,
-  });
-  const woodMat = new THREE.MeshStandardMaterial({
-    color: 0x7c5a3c,
-    roughness: 0.88,
-    flatShading: true,
-  });
-  const flowerMat = new THREE.MeshStandardMaterial({
-    color: isSnow ? 0xedf6fa : 0xf4ecd0,
-    roughness: 0.82,
-    flatShading: true,
-  });
+  const { rockDeep, rockDark, rockMid, rockLit, mossMat, turfMat, shrubMat, woodMat, flowerMat } =
+    getCoastalMats(isSnow);
 
   const sides: Array<{ key: 'n' | 'e' | 's' | 'w'; dx: number; dz: number; tx: number; tz: number }> = [
     { key: 'n', dx: 0, dz: -half, tx: 1, tz: 0 },

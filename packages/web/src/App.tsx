@@ -39,6 +39,7 @@ interface OnlineLobby {
   draft?: {
     totalCards: number;
     picks: Record<number, { playerId: string; name: string; clanId: ClanId }>;
+    draftOrder?: string[];
     currentPlayerId: string | null;
   } | null;
   players: Array<{ id: string; name: string; clanId: ClanId; connected: boolean }>;
@@ -56,6 +57,7 @@ const PHASE_LABELS: Record<string, string> = {
 };
 
 const ROTATIONS: Rotation[] = [0, 90, 180, 270];
+const EMPTY_ID_SET = new Set<string>();
 
 function normalizeWsUrl(raw: string): string {
   const trimmed = raw.trim().replace(/\/+$/, '');
@@ -518,12 +520,20 @@ export function App() {
 
   // === Mystery Face-Down Clan Card Flip Draft (Online) ===
   if (!view && onlineLobby?.draftPhase && onlineLobby.draft && onlinePlayerId) {
-    const curIdx = onlineLobby.players.findIndex((p) => p.id === onlineLobby.draft!.currentPlayerId);
-    const curPl = curIdx >= 0 ? onlineLobby.players[curIdx]! : onlineLobby.players[0]!;
-    const nextPl = curIdx >= 0 && curIdx + 1 < onlineLobby.players.length ? onlineLobby.players[curIdx + 1]! : null;
+    const orderIds =
+      onlineLobby.draft.draftOrder && onlineLobby.draft.draftOrder.length > 0
+        ? onlineLobby.draft.draftOrder
+        : onlineLobby.players.map((p) => p.id);
+    const orderedPlayers = orderIds
+      .map((id) => onlineLobby.players.find((p) => p.id === id))
+      .filter((p): p is NonNullable<typeof p> => Boolean(p));
+    const draftPlayers = orderedPlayers.length > 0 ? orderedPlayers : onlineLobby.players;
+    const curIdx = draftPlayers.findIndex((p) => p.id === onlineLobby.draft!.currentPlayerId);
+    const curPl = curIdx >= 0 ? draftPlayers[curIdx]! : draftPlayers[0]!;
+    const nextPl = curIdx >= 0 && curIdx + 1 < draftPlayers.length ? draftPlayers[curIdx + 1]! : null;
     return (
       <ClanDraft
-        playerNames={onlineLobby.players.map((p) => p.name)}
+        playerNames={draftPlayers.map((p) => p.name)}
         onComplete={() => {}}
         onCancel={() => {
           setOnlineLobby(null);
@@ -809,9 +819,9 @@ export function App() {
   const effectiveHighlightColor = isViewOnly ? activeClanColor : CLANS[viewerPlayer.clanId].color;
   // Never show floating action arrows/beacons/slots/placement ghosts to observing online players!
   const hideActionArrows = isViewOnly;
-  const visibleSourceIds = hideActionArrows ? new Set<string>() : sourceTerritoryIds;
-  const visibleDestIds = hideActionArrows ? new Set<string>() : destTerritoryIds;
-  const visibleSlotKeys = hideActionArrows ? new Set<string>() : highlightSlotRegionKeys;
+  const visibleSourceIds = hideActionArrows ? EMPTY_ID_SET : sourceTerritoryIds;
+  const visibleDestIds = hideActionArrows ? EMPTY_ID_SET : destTerritoryIds;
+  const visibleSlotKeys = hideActionArrows ? EMPTY_ID_SET : highlightSlotRegionKeys;
   const visibleExplorePlacements =
     !hideActionArrows && isMyPrompt && (prompt?.type === 'PLACE_TILE' || prompt?.type === 'SETUP_PLACE_TILE')
       ? prompt.validPlacements

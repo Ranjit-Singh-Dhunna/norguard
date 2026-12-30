@@ -490,7 +490,7 @@ export function buildLivingEnvironment(scene: THREE.Scene): AnimatedEnvHandle {
   const loadBlenderShip = () => {
     if (!blenderShipPromise) {
       blenderShipPromise = new Promise((resolve, reject) => {
-        shipLoader.load(assetUrl('/models/longship.glb?v=20261230-r33-turbo'), (g) => resolve(g.scene), undefined, reject);
+        shipLoader.load(assetUrl('/models/longship.glb?v=20261230-r34-ram'), (g) => resolve(g.scene), undefined, reject);
       });
     }
     return blenderShipPromise;
@@ -676,6 +676,28 @@ export function buildLivingEnvironment(scene: THREE.Scene): AnimatedEnvHandle {
 
   const dispose = () => {
     scene.remove(root);
+    const localMats = new Set<THREE.Material>([
+      rockDark, rockMid, rockLight, grassMat, sandMat,
+      pineDark, pineMid, pineLight, trunkMat, dockMat,
+      foamCollarMat, peakMat, waterfallMat, mistMat,
+    ]);
+    for (const fr of foamRings) {
+      if (fr.mesh.material instanceof THREE.Material) {
+        localMats.add(fr.mesh.material);
+      }
+    }
+    const disposedGeos = new Set<THREE.BufferGeometry>();
+    root.traverse((ch) => {
+      const m = ch as THREE.Mesh;
+      if (!m.isMesh || !m.geometry) return;
+      // Only dispose geometries owned by local procedural environment meshes (skip shared fractal/GLB caches)
+      const mats = Array.isArray(m.material) ? m.material : [m.material];
+      if (mats.some((mm) => localMats.has(mm)) && !disposedGeos.has(m.geometry)) {
+        disposedGeos.add(m.geometry);
+        m.geometry.dispose();
+      }
+    });
+    for (const mat of localMats) mat.dispose();
   };
 
   return { update, setFogTint, dispose };

@@ -19,10 +19,22 @@ interface Room {
   state: GameState | null;
   draftPhase: boolean;
   draftDeck: ClanId[];
+  draftOrder: string[];
   draftPicks: Record<number, { playerId: string; name: string; clanId: ClanId }>;
   draftIdx: number;
   engagedTerritoryId: string | null;
   engagedPlayerId: string | null;
+}
+
+function cryptoShuffle<T>(items: readonly T[]): T[] {
+  const arr = [...items];
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = randomBytes(4).readUInt32BE(0) % (i + 1);
+    const tmp = arr[i]!;
+    arr[i] = arr[j]!;
+    arr[j] = tmp;
+  }
+  return arr;
 }
 
 type ClientMessage =
@@ -68,7 +80,8 @@ function broadcastRoom(room: Room) {
       ? {
           totalCards: room.draftDeck.length,
           picks: room.draftPicks,
-          currentPlayerId: room.players[room.draftIdx]?.id ?? null,
+          draftOrder: room.draftOrder,
+          currentPlayerId: room.draftOrder[room.draftIdx] ?? null,
         }
       : null,
     players: room.players.map((p) => ({
@@ -134,6 +147,7 @@ wss.on('connection', (ws) => {
           state: null,
           draftPhase: false,
           draftDeck: [],
+          draftOrder: [],
           draftPicks: {},
           draftIdx: 0,
           engagedTerritoryId: null,
@@ -209,16 +223,11 @@ wss.on('connection', (ws) => {
           sendJson(ws, { type: 'ERROR', message: 'Need at least 2 players to start.' });
           return;
         }
-        // Enter live synchronized Mystery Clan Draft (face-down 7 cards, 1 pick per player)!
-        const pool = CLAN_LIST.map((c) => c.id);
-        for (let i = pool.length - 1; i > 0; i--) {
-          const j = randomBytes(4).readUInt32BE(0) % (i + 1);
-          const tmp = pool[i]!;
-          pool[i] = pool[j]!;
-          pool[j] = tmp;
-        }
+        // Enter live synchronized Mystery Clan Draft:
+        // Randomize BOTH the 7 face-down clan cards AND the player picking order!
         room.draftPhase = true;
-        room.draftDeck = pool;
+        room.draftDeck = cryptoShuffle(CLAN_LIST.map((c) => c.id));
+        room.draftOrder = cryptoShuffle(room.players.map((p) => p.id));
         room.draftPicks = {};
         room.draftIdx = 0;
         room.engagedTerritoryId = null;
@@ -228,7 +237,8 @@ wss.on('connection', (ws) => {
       }
 
       if (msg.type === 'PICK_CLAN' && room.draftPhase) {
-        const curPlayer = room.players[room.draftIdx];
+        const curPlayerId = room.draftOrder[room.draftIdx];
+        const curPlayer = room.players.find((p) => p.id === curPlayerId);
         if (!curPlayer || meta.playerId !== curPlayer.id) {
           sendJson(ws, { type: 'ERROR', message: 'Wait for your turn to pick a Clan card.' });
           return;
@@ -250,16 +260,19 @@ wss.on('connection', (ws) => {
       }
 
       if (msg.type === 'DRAFT_DONE' && room.draftPhase) {
-        const curPlayer = room.players[room.draftIdx];
+        const curPlayerId = room.draftOrder[room.draftIdx];
+        const curPlayer = room.players.find((p) => p.id === curPlayerId);
         if (!curPlayer || meta.playerId !== curPlayer.id) return;
         if (!Object.values(room.draftPicks).some((p) => p.playerId === curPlayer.id)) return;
-        if (room.draftIdx + 1 >= room.players.length) {
+        if (room.draftIdx + 1 >= room.draftOrder.length) {
           room.draftPhase = false;
-          room.state = createGame(
+          // Randomize starting turn & seating order independently from join and draft order!
+          const randomizedPlayers = cryptoShuffle(
             room.players.map((p) => ({ id: p.id, name: p.name, clanId: p.clanId })),
-            Date.now() % 1000000,
-            { interactiveSetup: true },
           );
+          room.state = createGame(randomizedPlayers, Date.now() % 1000000, {
+            interactiveSetup: true,
+          });
           broadcastRoom(room);
         } else {
           room.draftIdx += 1;

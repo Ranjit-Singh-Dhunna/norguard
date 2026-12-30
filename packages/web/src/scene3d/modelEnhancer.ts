@@ -240,19 +240,25 @@ export function attachRunicAuraRing(
   return ring;
 }
 
+let sharedContactShadowGeo: THREE.CircleGeometry | null = null;
+let sharedContactShadowMat: THREE.MeshBasicMaterial | null = null;
+
 /**
  * Soft circular ground contact-shadow disc beneath miniatures so they sit solidly on grass!
+ * Reuses a single shared geometry & material across all miniatures (zero GPU churn).
  */
 export function createContactShadow(radius: number): THREE.Mesh {
-  const disc = new THREE.Mesh(
-    new THREE.CircleGeometry(radius, 18),
-    new THREE.MeshBasicMaterial({
+  if (!sharedContactShadowGeo) {
+    sharedContactShadowGeo = new THREE.CircleGeometry(1, 14);
+    sharedContactShadowMat = new THREE.MeshBasicMaterial({
       color: 0x0b1710,
       transparent: true,
       opacity: 0.26,
       depthWrite: false,
-    }),
-  );
+    });
+  }
+  const disc = new THREE.Mesh(sharedContactShadowGeo, sharedContactShadowMat!);
+  disc.scale.setScalar(radius);
   disc.rotation.x = -Math.PI / 2;
   disc.position.y = 0.008;
   return disc;

@@ -4,26 +4,69 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { assetUrl } from './assetUrl';
 
 /**
- * Single shared offscreen Three.js WebGL context that loads our real `.glb` 3D models
- * and renders crisp transparent 256x256 isometric RGBA snapshots for the board,
- * Build menu, Hover Inspector, and clan-tinted Viking warrior squads!
+ * Single shared offscreen Three.js WebGL context that renders 128x128 RGBA sprites
+ * ON DEMAND (only when requested by Build menu / 2D view).
  *
- * Uses only ONE WebGL context total (no browser context limits), zero flat .jpg boxes!
+ * Memory-safe:
+ * - Disposes every GLTF geometry, material, and texture immediately after snapshot.
+ * - Releases the hidden WebGLRenderer context automatically once idle.
  */
+const MODEL_REV = '20261230-r34-ram';
+const SPRITE_SIZE = 128;
 const cache = new Map<string, string>();
+const inFlight = new Set<string>();
 const listeners = new Set<() => void>();
 let renderer: THREE.WebGLRenderer | null = null;
 let scene: THREE.Scene | null = null;
 let camera: THREE.PerspectiveCamera | null = null;
 let queue: Promise<void> = Promise.resolve();
+let idleTimer: number | null = null;
+
+function disposeObject3D(root: THREE.Object3D) {
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    mesh.geometry?.dispose();
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const m of mats) {
+      if (!m) continue;
+      const std = m as THREE.MeshStandardMaterial;
+      std.map?.dispose();
+      std.normalMap?.dispose();
+      std.roughnessMap?.dispose();
+      std.metalnessMap?.dispose();
+      std.emissiveMap?.dispose();
+      std.aoMap?.dispose();
+      std.bumpMap?.dispose();
+      m.dispose();
+    }
+  });
+}
+
+function scheduleRendererCleanup() {
+  if (idleTimer !== null) window.clearTimeout(idleTimer);
+  idleTimer = window.setTimeout(() => {
+    idleTimer = null;
+    if (inFlight.size > 0 || !renderer) return;
+    renderer.dispose();
+    renderer.forceContextLoss();
+    renderer = null;
+    scene = null;
+    camera = null;
+  }, 1500);
+}
 
 function ensureRenderer() {
+  if (idleTimer !== null) {
+    window.clearTimeout(idleTimer);
+    idleTimer = null;
+  }
   if (renderer && scene && camera) return { renderer, scene, camera };
   const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 256;
+  canvas.width = SPRITE_SIZE;
+  canvas.height = SPRITE_SIZE;
   renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, preserveDrawingBuffer: true });
-  renderer.setSize(256, 256);
+  renderer.setSize(SPRITE_SIZE, SPRITE_SIZE);
   renderer.setClearColor(0x000000, 0);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.25;
@@ -49,13 +92,15 @@ function renderGlbToDataUrl(modelId: string, tintHex?: string): Promise<string |
   const key = tintHex ? `${modelId}:${tintHex}` : modelId;
   const hit = cache.get(key);
   if (hit) return Promise.resolve(hit);
+  if (inFlight.has(key)) return Promise.resolve(null);
+  inFlight.add(key);
 
   const job = queue.then(
     () =>
       new Promise<string | null>((resolve) => {
         const loader = new GLTFLoader();
         loader.load(
-          assetUrl(`/models/${modelId}.glb?v=20261224-r30-islands-kaija`),
+          assetUrl(`/models/${modelId}.glb?v=${MODEL_REV}`),
           (gltf) => {
             try {
               const ctx = ensureRenderer();
@@ -94,16 +139,25 @@ function renderGlbToDataUrl(modelId: string, tintHex?: string): Promise<string |
               ctx.renderer.render(ctx.scene, ctx.camera);
               const url = ctx.renderer.domElement.toDataURL('image/png');
               ctx.scene.remove(root);
+              disposeObject3D(root);
 
               cache.set(key, url);
+              inFlight.delete(key);
               listeners.forEach((fn) => fn());
+              scheduleRendererCleanup();
               resolve(url);
             } catch {
+              inFlight.delete(key);
+              scheduleRendererCleanup();
               resolve(null);
             }
           },
           undefined,
-          () => resolve(null),
+          () => {
+            inFlight.delete(key);
+            scheduleRendererCleanup();
+            resolve(null);
+          },
         );
       }),
   );

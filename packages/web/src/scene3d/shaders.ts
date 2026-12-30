@@ -253,11 +253,11 @@ export function createNordicWater(): {
   maskTex.magFilter = THREE.LinearFilter;
   maskTex.wrapS = maskTex.wrapT = THREE.ClampToEdgeWrapping;
 
-  // Half-resolution real-time planar reflection target (fast, soft, painterly!)
-  const reflectRT = new THREE.WebGLRenderTarget(512, 512, {
+  // Compact 8-bit reflection target (4 bytes/px vs 8 bytes/px HalfFloat — 8x less initial VRAM!)
+  const reflectRT = new THREE.WebGLRenderTarget(256, 256, {
     minFilter: THREE.LinearFilter,
     magFilter: THREE.LinearFilter,
-    type: THREE.HalfFloatType,
+    type: THREE.UnsignedByteType,
   });
   const virtualCamera = new THREE.PerspectiveCamera();
   const textureMatrix = new THREE.Matrix4();
