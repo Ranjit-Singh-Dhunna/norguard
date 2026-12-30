@@ -487,7 +487,7 @@ select {
   display: flex;
   gap: 10px;
   align-items: flex-start;
-  backdrop-filter: blur(8px);
+  /* backdrop-filter removed for smooth WebGL compositor FPS */
 }
 
 .hover-popover img {
@@ -1079,8 +1079,7 @@ select {
   left: 50%;
   transform: translateX(-50%);
   background: rgba(14, 19, 23, 0.56);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  /* backdrop-filter removed for smooth WebGL compositor FPS */
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 999px;
   padding: 4px 8px;
@@ -1105,7 +1104,7 @@ select {
   left: 50%;
   transform: translateX(-50%);
   background: rgba(14, 19, 23, 0.42);
-  backdrop-filter: blur(5px);
+  /* backdrop-filter removed for smooth WebGL compositor FPS */
   border-color: rgba(255, 255, 255, 0.08);
   padding: 3px 10px;
   font-size: 10px;
@@ -1247,8 +1246,7 @@ select {
 
 .hud-footer-actions button {
   background: rgba(15, 21, 26, 0.72);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  /* backdrop-filter removed for smooth WebGL compositor FPS */
   border-color: rgba(255, 255, 255, 0.16);
 }
 
@@ -1259,8 +1257,7 @@ select {
 
 .hud-log-toggle {
   background: rgba(15, 21, 26, 0.72);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  /* backdrop-filter removed for smooth WebGL compositor FPS */
   border: 1px solid rgba(255, 255, 255, 0.18);
   border-radius: 999px;
   padding: 5px 13px;
@@ -1440,7 +1437,7 @@ select {
   padding: 7px 16px;
   border-radius: 999px;
   background: rgba(14, 19, 23, 0.68);
-  backdrop-filter: blur(8px);
+  /* backdrop-filter removed for smooth WebGL compositor FPS */
   border: 1px solid rgba(255, 255, 255, 0.14);
   font-family: 'Crimson Pro', Georgia, serif;
   font-style: italic;

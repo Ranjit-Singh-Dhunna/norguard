@@ -429,20 +429,12 @@ export function createNordicWater(): {
         float wavelet = smoothstep(0.75, 0.88, glintNoise * (0.68 + crest * 0.65));
         waterCol = mix(waterCol, uFoamColor, wavelet * 0.14 * (1.0 - prox * 0.5));
 
-        // Softly blurred planar reflection (fixes blocky/square sun & scene reflections!)
+        // Single bilinear-filtered planar reflection sample (LinearFilter already smooths it — 5x fewer fetches!)
         float fresnel = pow(1.0 - max(dot(N, V), 0.0), 2.8);
         vec2 rUv = vReflectUv.xy / max(vReflectUv.w, 0.0001);
         vec2 distort = (N.xz + vec2(n1 - 0.5, n2 - 0.5) * 0.18) * 0.026;
         vec2 sampleUv = clamp(rUv + distort, 0.005, 0.995);
-        float b = 0.0028;
-        vec3 reflCol = (
-          texture2D(uReflectionMap, sampleUv).rgb * 0.4 +
-          texture2D(uReflectionMap, clamp(sampleUv + vec2(b, 0.0), 0.005, 0.995)).rgb * 0.15 +
-          texture2D(uReflectionMap, clamp(sampleUv - vec2(b, 0.0), 0.005, 0.995)).rgb * 0.15 +
-          texture2D(uReflectionMap, clamp(sampleUv + vec2(0.0, b), 0.005, 0.995)).rgb * 0.15 +
-          texture2D(uReflectionMap, clamp(sampleUv - vec2(0.0, b), 0.005, 0.995)).rgb * 0.15
-        );
-        reflCol = min(reflCol, vec3(0.9));
+        vec3 reflCol = min(texture2D(uReflectionMap, sampleUv).rgb, vec3(0.9));
         float dist = length(vWorldPos - cameraPosition);
         float uvSafe = smoothstep(0.01, 0.07, rUv.x) * smoothstep(0.99, 0.93, rUv.x)
                      * smoothstep(0.01, 0.07, rUv.y) * smoothstep(0.99, 0.93, rUv.y);
@@ -478,8 +470,8 @@ export function createNordicWater(): {
     `,
   });
 
-  // High-density ocean mesh so wave curves stay silky smooth across wide zoomed-out vistas!
-  const geo = new THREE.PlaneGeometry(420, 420, 148, 148);
+  // Smooth ocean mesh (68x68 = 9.2k tris vs 43.8k tris — identical wave silhouette!)
+  const geo = new THREE.PlaneGeometry(420, 420, 68, 68);
   geo.rotateX(-Math.PI / 2);
   const mesh = new THREE.Mesh(geo, mat);
   mesh.position.set(10, 0, 10);
@@ -487,8 +479,8 @@ export function createNordicWater(): {
   mesh.name = 'nordic-ocean';
 
   const setReflectionSize = (width: number, height: number) => {
-    const rw = Math.max(256, Math.min(480, Math.floor(width * 0.35)));
-    const rh = Math.max(256, Math.min(480, Math.floor(height * 0.35)));
+    const rw = Math.max(256, Math.min(384, Math.floor(width * 0.28)));
+    const rh = Math.max(256, Math.min(384, Math.floor(height * 0.28)));
     if (reflectRT.width !== rw || reflectRT.height !== rh) {
       reflectRT.setSize(rw, rh);
     }

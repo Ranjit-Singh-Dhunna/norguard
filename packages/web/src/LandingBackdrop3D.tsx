@@ -1,9 +1,5 @@
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
-import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { buildLivingEnvironment } from './scene3d/environment';
 import { SCENE_MOODS } from './scene3d/moods';
 import { createNordicWater, createSkyDome, createVolumetricLightShafts } from './scene3d/shaders';
@@ -31,7 +27,7 @@ export function LandingBackdrop3D() {
 
     const camera = new THREE.PerspectiveCamera(40, initW / initH, 0.1, 320);
 
-    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.25);
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     renderer.setPixelRatio(dpr);
     renderer.setSize(initW, initH);
@@ -40,18 +36,6 @@ export function LandingBackdrop3D() {
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     host.innerHTML = '';
     host.appendChild(renderer.domElement);
-
-    const composer = new EffectComposer(renderer);
-    composer.setPixelRatio(dpr);
-    composer.addPass(new RenderPass(scene, camera));
-    const bloomPass = new UnrealBloomPass(
-      new THREE.Vector2(Math.max(1, Math.floor(initW * 0.5)), Math.max(1, Math.floor(initH * 0.5))),
-      0.2,
-      0.5,
-      1.18,
-    );
-    composer.addPass(bloomPass);
-    composer.addPass(new OutputPass());
 
     const sunPos = new THREE.Vector3(...mood.sunPos);
     const sky = createSkyDome();
@@ -101,8 +85,6 @@ export function LandingBackdrop3D() {
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
-      composer.setSize(w, h);
-      bloomPass.resolution.set(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5)));
       water.setReflectionSize(w, h);
     };
     const ro = new ResizeObserver(onResize);
@@ -131,12 +113,12 @@ export function LandingBackdrop3D() {
       camera.lookAt(Math.sin(t * 0.05) * 1.8, 0, 1.5);
       camera.updateMatrixWorld();
 
-      // Update planar reflection every 2nd frame (soft water ripples hide 30fps reflection seamlessly!)
-      if (frameIdx % 2 === 1) {
+      // Update planar reflection every 4th frame (soft water ripples hide low-rate reflection!)
+      if (frameIdx % 4 === 1) {
         water.renderPlanarReflection(renderer, scene, camera, 0, [volumetric.group]);
       }
 
-      composer.render();
+      renderer.render(scene, camera);
     };
     animate();
 
@@ -146,7 +128,6 @@ export function LandingBackdrop3D() {
       volumetric.dispose();
       water.dispose();
       env.dispose();
-      composer.dispose();
       renderer.dispose();
     };
   }, []);

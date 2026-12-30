@@ -18,7 +18,7 @@ export function buildSculptedCliffGeometry(
   seedOffset: number,
   exposed: { n: boolean; e: boolean; s: boolean; w: boolean },
 ): THREE.BufferGeometry {
-  const geo = new THREE.BoxGeometry(size, height, size, 20, 12, 20);
+  const geo = new THREE.BoxGeometry(size, height, size, 10, 6, 10);
   const pos = geo.attributes.position!;
   const half = size / 2;
 

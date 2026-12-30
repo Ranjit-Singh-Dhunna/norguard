@@ -82,8 +82,7 @@ body {
 .market-draft-panel,
 .game-over-modal {
   background: var(--paper) !important;
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  /* backdrop-filter removed for smooth WebGL compositor FPS */
   border: 1.5px solid var(--paper-ink-border) !important;
   border-radius: 16px !important;
   color: var(--ink) !important;
@@ -1425,7 +1424,7 @@ body {
   background: rgba(235, 228, 214, 0.97);
   border: 1px solid rgba(54, 42, 28, 0.3);
   box-shadow: 0 12px 30px rgba(18, 26, 32, 0.28);
-  backdrop-filter: blur(8px);
+  /* backdrop-filter removed for smooth WebGL compositor FPS */
   color: #2c2115;
   z-index: 120;
   display: flex;
@@ -1973,8 +1972,7 @@ body {
   padding: 14px 15px;
   border-radius: 16px;
   background: var(--paper);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  /* backdrop-filter removed for smooth WebGL compositor FPS */
   border: 1.5px solid var(--paper-ink-border);
   box-shadow: var(--card-shadow);
   color: var(--ink);

@@ -60,9 +60,6 @@ export function buildLivingEnvironment(scene: THREE.Scene): AnimatedEnvHandle {
     vertexColors: true,
     normalMap: mtnMaps.normalMap,
     normalScale: new THREE.Vector2(1.2, 1.2),
-    displacementMap: mtnMaps.displacementMap,
-    displacementScale: 0.28,
-    displacementBias: -0.14,
     roughnessMap: mtnMaps.roughnessMap,
     roughness: 0.9,
     metalness: 0.04,
@@ -235,8 +232,8 @@ export function buildLivingEnvironment(scene: THREE.Scene): AnimatedEnvHandle {
       cluster.add(boulder);
     }
 
-    // Lush fractal Nordic conifer foothill groves (alpha-masked needle fronds!)
-    for (let tp = 0; tp < 6; tp++) {
+    // Lush fractal Nordic conifer foothill groves (trimmed from 6 -> 3 per peak for FPS!)
+    for (let tp = 0; tp < 3; tp++) {
       const ta = seeded(i * 37 + tp * 11) * Math.PI * 2;
       const tr = r * (0.58 + seeded(i * 19 + tp * 7) * 0.42);
       const tScale = 1.05 + seeded(i * 23 + tp * 3) * 0.65;
@@ -493,7 +490,7 @@ export function buildLivingEnvironment(scene: THREE.Scene): AnimatedEnvHandle {
   const loadBlenderShip = () => {
     if (!blenderShipPromise) {
       blenderShipPromise = new Promise((resolve, reject) => {
-        shipLoader.load(assetUrl('/models/longship.glb'), (g) => resolve(g.scene), undefined, reject);
+        shipLoader.load(assetUrl('/models/longship.glb?v=20261230-r33-turbo'), (g) => resolve(g.scene), undefined, reject);
       });
     }
     return blenderShipPromise;
@@ -535,8 +532,8 @@ export function buildLivingEnvironment(scene: THREE.Scene): AnimatedEnvHandle {
           const m = ch as THREE.Mesh;
           if (!m.isMesh) return;
           if (m.name === 'longship_sail') blenderSail.mesh = m;
-          m.castShadow = true;
-          m.receiveShadow = true;
+          m.castShadow = false;
+          m.receiveShadow = false;
           if (m.material) {
             const mats = Array.isArray(m.material) ? m.material : [m.material];
             const updated = mats.map((raw) => {

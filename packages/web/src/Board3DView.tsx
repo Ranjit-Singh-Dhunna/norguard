@@ -3,10 +3,6 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import type { CreatureMoveEvent, MapTileDef, PlacedTile, ProjectedGameState, Rotation } from '@norguard/shared';
 import {
   BUILDINGS,
@@ -580,7 +576,7 @@ function build3DPointerBeacon(color: number, x: number, y: number, z: number): {
 const glbCache = new Map<string, Promise<THREE.Group>>();
 const sharedLoader = new GLTFLoader();
 
-const MODEL_REV = '20261230-r32-perf';
+const MODEL_REV = '20261230-r33-turbo';
 function loadGlbPrototype(modelId: string): Promise<THREE.Group> {
   let p = glbCache.get(modelId);
   if (!p) {
@@ -732,12 +728,12 @@ function attach3DBorderWalls(
     // Matching corner junction capstones (basalt rock for 1pt ridge, walnut bastion pillar for 2pt wall!)
     const rockPostMat = new THREE.MeshStandardMaterial({ color: 0x525d66, roughness: 0.9, flatShading: true });
     const bastionPostMat = new THREE.MeshStandardMaterial({ color: 0x6e4326, roughness: 0.82, flatShading: true });
+    const bastionPostGeo = new THREE.BoxGeometry(0.088 * scaleMult, 0.30 * scaleMult, 0.088 * scaleMult);
+    const rockPostGeo = new THREE.DodecahedronGeometry(0.086 * scaleMult, 0);
     for (const j of junctions.values()) {
       const isRough = j.kind === 'rough';
       const post = new THREE.Mesh(
-        isRough
-          ? new THREE.BoxGeometry(0.088 * scaleMult, 0.30 * scaleMult, 0.088 * scaleMult)
-          : new THREE.DodecahedronGeometry(0.086 * scaleMult, 0),
+        isRough ? bastionPostGeo : rockPostGeo,
         isRough ? bastionPostMat : rockPostMat,
       );
       post.position.set(
@@ -746,7 +742,6 @@ function attach3DBorderWalls(
         (j.y / 100 - b.height / 2) * CELL_SIZE,
       );
       post.rotation.y = seeded(j.x * 3 + j.y * 7) * 0.6;
-      post.castShadow = true;
       post.receiveShadow = true;
       tileGroup.add(post);
     }
@@ -1098,7 +1093,7 @@ export function Board3DView({
     camera.position.set(0, 6.2, 7.6);
     cameraRef.current = camera;
 
-    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.25);
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     renderer.setPixelRatio(dpr);
     renderer.setSize(host.clientWidth || 800, host.clientHeight || 600);
@@ -1117,23 +1112,9 @@ export function Board3DView({
     scene.environment = envRT.texture;
     scene.environmentIntensity = 0.22;
 
-    // Post-processing: static models already have Cycles AO baked in, so skip the expensive
-    // per-frame GTAO depth/normal prepass and run selective HDR bloom at half resolution!
+    // Direct hardware rendering (no offscreen EffectComposer / UnrealBloomPass overhead!)
     const initW = Math.max(host.clientWidth || 800, 1);
     const initH = Math.max(host.clientHeight || 600, 1);
-    const composer = new EffectComposer(renderer);
-    composer.setPixelRatio(dpr);
-    const renderPass = new RenderPass(scene, camera);
-    composer.addPass(renderPass);
-
-    const bloomPass = new UnrealBloomPass(
-      new THREE.Vector2(Math.max(1, Math.floor(initW * 0.5)), Math.max(1, Math.floor(initH * 0.5))),
-      0.22,
-      0.5,
-      1.15, // selective threshold: sun disc, flames, beacons & glowing runes bloom; tiles stay matte!
-    );
-    composer.addPass(bloomPass);
-    composer.addPass(new OutputPass());
 
     const controls = new OrbitControls(camera, renderer.domElement);
     // The mode effect runs before this one on first mount, when controlsRef is
@@ -1164,17 +1145,17 @@ export function Board3DView({
     const sun = new THREE.DirectionalLight(initialMood.sunColor, initialMood.sunIntensity);
     sun.position.set(...initialMood.sunPos);
     sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.mapSize.set(1024, 1024);
     sun.shadow.camera.near = 2;
     sun.shadow.camera.far = 52;
     sun.shadow.camera.left = -16;
     sun.shadow.camera.right = 16;
     sun.shadow.camera.top = 16;
     sun.shadow.camera.bottom = -16;
-    sun.shadow.bias = -0.00035;
-    sun.shadow.normalBias = 0.022;
-    sun.shadow.radius = 3.2;
-    sun.shadow.blurSamples = 6;
+    sun.shadow.bias = -0.0005;
+    sun.shadow.normalBias = 0.025;
+    sun.shadow.radius = 2.4;
+    sun.shadow.blurSamples = 4;
     scene.add(sun);
     scene.add(sun.target);
 
@@ -1371,8 +1352,6 @@ export function Board3DView({
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
-      composer.setSize(w, h);
-      bloomPass.resolution.set(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5)));
       nordicWater.setReflectionSize(w, h);
     };
     const ro = new ResizeObserver(onResize);
@@ -1749,11 +1728,11 @@ export function Board3DView({
       }
       controls.update();
       camera.updateMatrixWorld();
-      // Update planar reflection every 2nd frame (soft water ripples hide 30fps reflection seamlessly!)
-      if (frameIdx % 2 === 1) {
+      // Update planar reflection every 4th frame (huge GPU savings, still reflects moving ships & clouds!)
+      if (frameIdx % 4 === 1) {
         nordicWater.renderPlanarReflection(renderer, scene, camera, WATER_Y, [volumetric.group]);
       }
-      composer.render();
+      renderer.render(scene, camera);
     };
     animate();
 
@@ -1771,7 +1750,6 @@ export function Board3DView({
       nordicWater.dispose();
       envRT.dispose();
       pmrem.dispose();
-      composer.dispose();
       controls.dispose();
       renderer.dispose();
     };
@@ -1823,9 +1801,6 @@ export function Board3DView({
       map: cliffMaps.map,
       normalMap: cliffMaps.normalMap,
       normalScale: new THREE.Vector2(1.25, 1.25),
-      displacementMap: cliffMaps.displacementMap,
-      displacementScale: 0.042,
-      displacementBias: -0.02,
       roughnessMap: cliffMaps.roughnessMap,
       roughness: 0.9,
       metalness: 0.04,
