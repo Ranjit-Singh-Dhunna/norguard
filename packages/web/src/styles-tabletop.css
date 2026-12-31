@@ -1031,6 +1031,17 @@ body {
   gap: 5px;
 }
 
+.nc-print-text {
+  margin: 0;
+  max-width: 100%;
+  color: var(--ink-soft);
+  font-family: 'Inter', system-ui, sans-serif;
+  font-size: 10px;
+  font-weight: 650;
+  line-height: 1.22;
+  text-align: center;
+}
+
 .nc-medallion {
   display: inline-flex;
   align-items: center;

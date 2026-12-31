@@ -64,11 +64,6 @@ const CARD_ART: Record<string, CardArtSpec> = {
     photo: '/assets/building_silo_3d.jpg', photoFilter: 'saturate(0.95) brightness(1.02) contrast(1.06)',
     rune: 'ᚠ', emblem: 'feast',
   },
-  start_march: {
-    skyTop: '#2b1b1c', skyBottom: '#623a36', accent: '#e2a684', ridge: '#1a0f10',
-    photo: '/assets/combat_die_3d.jpg', photoFilter: 'saturate(0.75) sepia(0.25) contrast(1.14)',
-    rune: 'ᚹ', emblem: 'axes',
-  },
   clan_stag: {
     skyTop: '#2b190d', skyBottom: '#8c4c1b', accent: '#f5be6b', ridge: '#1b0f08',
     photo: '/assets/altar_3d.jpg', photoFilter: 'saturate(1.05) sepia(0.2) contrast(1.1)',

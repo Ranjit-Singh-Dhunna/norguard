@@ -188,6 +188,7 @@ export function NordicCard({
               ))
             )}
           </div>
+          {card.printText && <p className="nc-print-text">{card.printText}</p>}
         </div>
       </div>
     </button>

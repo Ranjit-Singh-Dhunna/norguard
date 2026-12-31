@@ -42,7 +42,7 @@ export interface CreateGamePlayerInput {
 
 const DEFAULT_CONFIG: GameRulesConfig = {
   combatTieRule: 'defender-wins',
-  maxYears: 10,
+  maxYears: 7,
   creaturesEnabled: true,
   yearOneWinter: true,
   interactiveSetup: false,
@@ -1180,7 +1180,20 @@ function continueActiveCardQueue(state: GameState, playerId: string) {
 
     if (action.type === 'recruit') {
       const amount = action.value ?? 1;
-      const validTerritoryIds = getPlayerOccupiedTerritoryIds(state, playerId);
+      let validTerritoryIds = getPlayerOccupiedTerritoryIds(state, playerId);
+      if (action.allowNeutralRecruit) {
+        const neutralTerritories = Object.values(state.territories)
+          .filter((t) => t.ownerId === null)
+          .map((t) => t.id);
+        validTerritoryIds = [...new Set([...validTerritoryIds, ...neutralTerritories])];
+      }
+      // Core rule: if a player has no units on the map, their Recruit action
+      // may start them again in any neutral territory.
+      if (validTerritoryIds.length === 0) {
+        validTerritoryIds = Object.values(state.territories)
+          .filter((t) => t.ownerId === null)
+          .map((t) => t.id);
+      }
       if (player.reserveUnits <= 0 || validTerritoryIds.length === 0) {
         addLog(state, `${player.name} cannot recruit right now.`, playerId);
         continue;
@@ -1253,6 +1266,7 @@ function startBattle(
   attackerId: string,
   defenderId: string | 'creature',
   creatureId?: string,
+  reinforcementFromId?: string,
 ) {
   const t = state.territories[territoryId]!;
   const attackerUnits = t.units[attackerId] ?? 0;
@@ -1285,6 +1299,8 @@ function startBattle(
     defenderId,
     creatureId,
     attackerUnits,
+    attackerReinforcementFromId: reinforcementFromId,
+    attackerMaxUnits: attackerUnits + (reinforcementFromId ? (state.territories[reinforcementFromId]?.units[attackerId] ?? 0) + (state.territories[reinforcementFromId]?.warchief[attackerId] ?? 0) : 0),
     defenderUnits,
     attackerWarchief,
     defenderWarchief,
@@ -1304,13 +1320,15 @@ function startBattle(
 
   state.activeBattle = battle;
   const att = getPlayer(state, attackerId);
-  const maxFood = Math.min(att.resources.food, attackerUnits + attackerWarchief);
+  const maxUnits = attackerUnits + (reinforcementFromId ? (state.territories[reinforcementFromId]?.units[attackerId] ?? 0) + (state.territories[reinforcementFromId]?.warchief[attackerId] ?? 0) : 0);
+  const maxFood = Math.min(att.resources.food, maxUnits + attackerWarchief);
   state.pendingPrompt = {
     type: 'COMBAT_FOOD',
     playerId: attackerId,
     battleId: battle.id,
     role: 'attacker',
     maxFood,
+    maxUnits,
   };
   state.currentPlayerId = attackerId;
   addLog(state, battle.log[0]!, attackerId);
@@ -1375,8 +1393,7 @@ function getValidRetreatTerritories(
   if (!t) return [];
   const valid: string[] = [];
   for (const adj of t.adjacent) {
-    // Official rulebook: retreats CANNOT cross rough or impassable borders!
-    if (adj.border !== 'normal') continue;
+    if (adj.border === 'impassable') continue;
     const nt = state.territories[adj.territoryId];
     if (!nt) continue;
     if (nt.creatureId) continue;
@@ -1804,11 +1821,11 @@ export function dispatchCommand(currentState: GameState, command: GameCommand): 
         state.pendingPrompt = null;
 
         if (enemyPlayer) {
-          startBattle(state, updatedTo.id, command.playerId, enemyPlayer);
+          startBattle(state, updatedTo.id, command.playerId, enemyPlayer, undefined, fromT.id);
           return state;
         }
         if (creatureId) {
-          startBattle(state, updatedTo.id, command.playerId, 'creature', creatureId);
+          startBattle(state, updatedTo.id, command.playerId, 'creature', creatureId, fromT.id);
           return state;
         }
 
@@ -1863,8 +1880,21 @@ export function dispatchCommand(currentState: GameState, command: GameCommand): 
       case 'COMBAT_FOOD': {
         if (command.type !== 'COMBAT_FOOD') throw new Error('Expected COMBAT_FOOD command.');
         const b = state.activeBattle!;
-        const food = Math.max(0, Math.min(prompt.maxFood, command.food));
         const pl = getPlayer(state, command.playerId);
+        if (prompt.role === 'attacker' && b.attackerReinforcementFromId) {
+          const targetUnits = Math.max(b.attackerUnits, Math.min(b.attackerMaxUnits ?? b.attackerUnits, Math.floor(command.units ?? b.attackerUnits)));
+          const extra = targetUnits - b.attackerUnits;
+          if (extra > 0) {
+            const reinforcements = removeUnitsDetailed(state, b.attackerReinforcementFromId, command.playerId, extra);
+            const battleRegion = state.territories[b.territoryId]!.memberRegions[0]!;
+            if (reinforcements.units > 0) addUnitsToRegion(state, battleRegion, command.playerId, reinforcements.units, false);
+            if (reinforcements.warchief > 0) addUnitsToRegion(state, battleRegion, command.playerId, reinforcements.warchief, true);
+            b.attackerUnits += extra;
+            refreshBoard(state);
+          }
+        }
+        const maxLegalFood = Math.min(pl.resources.food, prompt.role === 'attacker' ? b.attackerUnits + b.attackerWarchief : b.defenderUnits + b.defenderWarchief);
+        const food = Math.max(0, Math.min(maxLegalFood, command.food));
         pl.resources.food -= food;
 
         if (prompt.role === 'attacker') {

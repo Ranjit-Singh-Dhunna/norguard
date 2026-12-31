@@ -1,7 +1,7 @@
 import type { MapTileDef } from '@norguard/shared';
 
 /**
- * Base game map tiles (initial playable set).
+ * Base game map tiles (35 total: this starting tile plus 34 tiles in the explore deck).
  * Tile `tile_den_bear_01` is transcribed directly from the user's uploaded screenshot:
  * - Organic square footprint (1x1)
  * - White dashed (`normal`) border: NE corner -> center -> SW corner

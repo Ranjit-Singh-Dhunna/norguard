@@ -187,6 +187,8 @@ export interface CardAction {
     | 'wild';
   value?: number;
   resource?: ResourceType;
+  /** This specific recruit action may place its unit in a neutral territory. */
+  allowNeutralRecruit?: boolean;
   label: string;
 }
 
@@ -198,6 +200,8 @@ export interface CardDef {
   clanId?: ClanId;
   flash?: boolean;
   actions: CardAction[];
+  /** Verbatim/near-verbatim printed exception text, when verified from a public card front. */
+  printText?: string;
   endGameFame?: number;
   summary: string;
 }
@@ -235,6 +239,8 @@ export interface ActiveBattle {
   defenderId: string | 'creature';
   creatureId?: string;
   attackerUnits: number;
+  attackerReinforcementFromId?: string;
+  attackerMaxUnits?: number;
   defenderUnits: number;
   attackerWarchief: number;
   defenderWarchief: number;
@@ -313,6 +319,7 @@ export type PendingPrompt =
       battleId: string;
       role: 'attacker' | 'defender';
       maxFood: number;
+      maxUnits?: number;
     }
   | {
       type: 'CHOOSE_DIE_FACE';
@@ -537,7 +544,7 @@ export type GameCommand =
   | { type: 'MOVE'; playerId: string; fromId: string; toId: string; count: number }
   | { type: 'SKIP_ACTION'; playerId: string }
   | { type: 'BUILD'; playerId: string; territoryId: string; regionKey: string; buildingId: string }
-  | { type: 'COMBAT_FOOD'; playerId: string; food: number }
+  | { type: 'COMBAT_FOOD'; playerId: string; food: number; units?: number }
   | { type: 'ROLL_DIE'; playerId: string }
   | { type: 'CHOOSE_DIE_FACE'; playerId: string; choice: CombatDieChoice }
   | { type: 'CHOOSE_RETREAT'; playerId: string; territoryId: string }

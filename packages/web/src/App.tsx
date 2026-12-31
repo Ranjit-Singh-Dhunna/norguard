@@ -187,6 +187,7 @@ export function App() {
   const [moveCount, setMoveCount] = useState(1);
   const [exploreRotation, setExploreRotation] = useState<Rotation>(0);
   const [combatFood, setCombatFood] = useState(0);
+  const [combatUnits, setCombatUnits] = useState(1);
   const [boardMode, setBoardMode] = useState<'3d' | '2d'>('3d');
   const [showModels, setShowModels] = useState(false);
   const [showGuide, setShowGuide] = useState(false);
@@ -241,6 +242,10 @@ export function App() {
   };
 
   const view: ProjectedGameState | null = onlineView;
+  useEffect(() => {
+    if (view?.activeBattle) setCombatUnits(view.activeBattle.attackerUnits);
+    else setCombatUnits(1);
+  }, [view?.activeBattle?.id]);
   const audioSummaryOpen = Boolean(
     view?.lastYearSummary &&
       view.lastYearSummary.year > dismissedSummaryYear &&
@@ -1267,7 +1272,9 @@ export function App() {
           prompt={prompt}
           combatFood={combatFood}
           setCombatFood={setCombatFood}
-          onCommitFood={(food) => sendCommand({ type: 'COMBAT_FOOD', food })}
+          combatUnits={combatUnits}
+          setCombatUnits={setCombatUnits}
+          onCommitFood={(food, units) => sendCommand({ type: 'COMBAT_FOOD', food, units })}
           onChooseDie={(choice) => sendCommand({ type: 'CHOOSE_DIE_FACE', choice })}
           onRetreat={(territoryId) => sendCommand({ type: 'CHOOSE_RETREAT', territoryId })}
           onDismiss={() => sendCommand({ type: 'DISMISS_BATTLE' })}

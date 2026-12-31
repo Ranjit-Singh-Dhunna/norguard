@@ -1,55 +1,42 @@
 import type { CardDef, ClanId } from '@norguard/shared';
 
-/**
- * Cards catalog (placeholder counts/text pending Phase 0 image verification).
- * Every player starts with the identical 6-card starting deck.
- */
+/** Cards catalog. Starting-card actions are transcribed from the core rules. */
 export const CARDS: Record<string, CardDef> = {
-  // === Starting 6-card deck (+ 1 unique Clan card = 7 cards total in starting draw pile) ===
+  // Each player has one of each basic action and two Feast wild cards.
   start_explore: {
     id: 'start_explore',
-    name: 'Chart the Fjord',
+    name: 'Explore',
     deck: 'starting',
     actions: [{ type: 'explore', value: 1, label: 'Explore 1' }],
     summary: '',
   },
   start_recruit: {
     id: 'start_recruit',
-    name: 'Call to Arms',
+    name: 'Recruit',
     deck: 'starting',
-    actions: [{ type: 'recruit', value: 2, label: 'Recruit 2' }],
+    actions: [{ type: 'recruit', value: 1, label: 'Recruit 1' }],
     summary: '',
   },
   start_move: {
     id: 'start_move',
-    name: 'Long March',
+    name: 'Move',
     deck: 'starting',
     actions: [{ type: 'move', value: 1, label: 'Move 1' }],
     summary: '',
   },
   start_build: {
     id: 'start_build',
-    name: 'Raise Hall',
+    name: 'Build',
     deck: 'starting',
     actions: [{ type: 'build', value: 1, label: 'Build 1' }],
     summary: '',
   },
   start_feast: {
     id: 'start_feast',
-    name: 'Mead Feast',
+    name: 'Feast',
     deck: 'starting',
     flash: true,
     actions: [{ type: 'wild', value: 1, label: 'Wild' }],
-    summary: '',
-  },
-  start_march: {
-    id: 'start_march',
-    name: 'Warband Muster',
-    deck: 'starting',
-    actions: [
-      { type: 'recruit', value: 1, label: 'Recruit 1' },
-      { type: 'move', value: 1, label: 'Move 1' },
-    ],
     summary: '',
   },
 
@@ -334,14 +321,13 @@ export const CARDS: Record<string, CardDef> = {
   },
   dev_longship_raid: {
     id: 'dev_longship_raid',
-    name: 'Raiding Party',
+    name: 'Mercenary',
     deck: 'development',
     tier: 'early',
-    actions: [
-      { type: 'recruit', value: 2, label: 'Recruit 2' },
-      { type: 'move', value: 1, label: 'Move 1' },
-    ],
-    summary: 'Recruit 2 units, then Move 1 (normal border).',
+    actions: [{ type: 'recruit', value: 1, allowNeutralRecruit: true, label: 'Recruit 1' }],
+    printText: 'The unit may be placed in a neutral territory.',
+    endGameFame: 1,
+    summary: 'The unit may be placed in a neutral territory.',
   },
   dev_forestry: {
     id: 'dev_forestry',
@@ -688,7 +674,7 @@ export const STARTING_DECK_IDS = [
   'start_move',
   'start_build',
   'start_feast',
-  'start_march',
+  'start_feast',
 ];
 
 export function buildDevelopmentDeck(): string[] {
