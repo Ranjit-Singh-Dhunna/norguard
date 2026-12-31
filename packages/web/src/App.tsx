@@ -1060,7 +1060,7 @@ export function App() {
                         ? 'place your starting tile'
                         : 'Choose where and how to place'}
                     </div>
-                    {prompt.type === 'SETUP_PLACE_TILE' && prompt.choices.map(tileId => (
+                    {prompt.type === 'SETUP_PLACE_TILE' && (prompt.choices ?? [prompt.tileId]).map(tileId => (
                       <button key={tileId} disabled={!isMyPrompt || tileId === prompt.tileId}
                         onClick={() => sendCommand({ type: 'SELECT_TILE', tileId })}>
                         {tileId === prompt.tileId ? '✓ ' : ''}{TILES[tileId]?.name}
