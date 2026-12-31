@@ -6,6 +6,7 @@ import {
   type PlacedTile,
   type ProjectedGameState,
   type Rotation,
+  type ResourceType,
 } from '@norguard/shared';
 import {
   BUILDINGS,
@@ -195,7 +196,12 @@ export function App() {
   const [draftMinimized, setDraftMinimized] = useState(false);
   const [showLog, setShowLog] = useState(true);
   const [showUpgradePicker, setShowUpgradePicker] = useState(false);
-  const [stoneMode, setStoneMode] = useState<'none' | 'replace' | 'cull'>('none');
+  const [stoneMode, setStoneMode] = useState<'none' | 'replace' | 'cull' | 'upgrade' | 'rest'>('none');
+  const [paymentIndex, setPaymentIndex] = useState(0);
+  const [removePayment, setRemovePayment] = useState(false);
+  const [deployChief, setDeployChief] = useState(true);
+  const [includeChief, setIncludeChief] = useState(false);
+  const [offer, setOffer] = useState<ResourceType[]>([]);
   const [activeCreatureMove, setActiveCreatureMove] = useState<CreatureMoveEvent | null>(null);
   const [summaryStepIdx, setSummaryStepIdx] = useState(0);
   const lastSummaryYearRef = useRef<number>(0);
@@ -248,7 +254,7 @@ export function App() {
     else setCombatUnits(1);
   }, [view?.activeBattle?.id]);
   const audioSummaryOpen = Boolean(
-    view?.lastYearSummary && view.lastYearSummary.players.length > 0 &&
+    view?.lastYearSummary && view.lastYearSummary.players.length > 0 && view.phase !== 'harvest' &&
       view.lastYearSummary.year > dismissedSummaryYear &&
       view.phase !== 'game_over',
   );
@@ -290,6 +296,7 @@ export function App() {
     if (pr?.type === 'COMBAT_FOOD') {
       setCombatFood(0);
     }
+    setIncludeChief(false);
     if (pr?.type === 'CHOOSE_MOVE') {
       const uniqueSources = [...new Set(pr.validPairs.map((p) => p.fromId))];
       if (uniqueSources.length === 1) {
@@ -486,11 +493,11 @@ export function App() {
     if (!pr || pr.playerId !== view?.youId) return;
 
     if (pr.type === 'SETUP_PLACE_UNITS' && pr.validTerritoryIds.includes(tid)) {
-      sendCommand({ type: 'SETUP_PLACE_UNITS', territoryId: tid });
+      sendCommand({ type: 'SETUP_PLACE_UNITS', territoryId: tid, deployChief });
     } else if (pr.type === 'CHOOSE_RECRUIT' && pr.validTerritoryIds.includes(tid)) {
-      sendCommand({ type: 'RECRUIT', territoryId: tid });
+      sendCommand({ type: 'RECRUIT', territoryId: tid, deployChief });
     } else if (pr.type === 'RESPAWN_UNITS' && pr.validTerritoryIds.includes(tid)) {
-      sendCommand({ type: 'RESPAWN_UNITS', territoryId: tid });
+      sendCommand({ type: 'RESPAWN_UNITS', territoryId: tid, deployChief });
     } else if (pr.type === 'CREATURE_TARGET' && pr.validTerritoryIds.includes(tid)) {
       sendCommand({ type: 'CREATURE_TARGET', territoryId: tid });
     } else if (pr.type === 'CHOOSE_RETREAT' && pr.validTerritoryIds.includes(tid)) {
@@ -505,7 +512,7 @@ export function App() {
       } else {
         const pair = pr.validPairs.find((p) => p.fromId === moveFromId && p.toId === tid);
         if (pair) {
-          sendCommand({ type: 'MOVE', fromId: moveFromId, toId: tid, count: Math.max(1, Math.min(pair.maxUnits, moveCount)) });
+          sendCommand({ type: 'MOVE', fromId: moveFromId, toId: tid, includeChief: includeChief && (!view.territories[tid]?.ownerId || view.territories[tid]?.ownerId === view.youId), count: Math.max(1, Math.min(pair.maxUnits, moveCount)) });
           setMoveFromId(null);
           setMoveCount(1);
         } else if (pr.validPairs.some((p) => p.fromId === tid)) {
@@ -777,7 +784,7 @@ export function App() {
     view.players.find((p) => p.id === (prompt?.playerId ?? view.currentPlayerId))?.name ?? 'Player';
   const isViewOnly = !isMyTurn && !isMyPrompt;
   const summaryOpen = Boolean(
-    view.lastYearSummary && view.lastYearSummary.players.length > 0 &&
+    view.lastYearSummary && view.lastYearSummary.players.length > 0 && view.phase !== 'harvest' &&
       view.lastYearSummary.year > dismissedSummaryYear &&
       view.phase !== 'game_over',
   );
@@ -943,7 +950,7 @@ export function App() {
               <button
                 disabled={!isMyTurn || summaryOpen || viewerPlayer.resources.lore < 1 || view.yourHand.length === 0}
                 className={stoneMode === 'replace' ? 'active' : ''}
-                title="Spend 1 Stone: discard 1 card from hand & draw 1"
+                title="Spend 1 Stone: set aside 1 card from hand & draw 1"
                 onClick={() => setStoneMode((m) => (m === 'replace' ? 'none' : 'replace'))}
               >
                 1<StoneIcon size={10} /> Swap
@@ -957,27 +964,15 @@ export function App() {
                 2<StoneIcon size={10} /> Cull
               </button>
               <button
-                disabled={!isMyTurn || summaryOpen || viewerPlayer.resources.lore < 3}
-                title={
-                  (view.yourClanUpgradesLeft?.length ?? 0) > 0
-                    ? `Spend 3 Stone: choose 1 of ${view.yourClanUpgradesLeft!.length} exclusive Clan Upgrade card(s)`
-                    : 'Spend 3 Stone: add 1 Development card into hand'
-                }
-                onClick={() => {
-                  setStoneMode('none');
-                  if ((view.yourClanUpgradesLeft?.length ?? 0) > 0) {
-                    setShowUpgradePicker(true);
-                  } else {
-                    sendCommand({ type: 'STONE_UPGRADE' });
-                  }
-                }}
-              >
-                3<StoneIcon size={10} /> +Card
+                disabled={!isMyTurn || summaryOpen || viewerPlayer.resources.lore < 3 || !view.yourClanUpgradesLeft?.length || !view.yourHand.length}
+                onClick={() => setStoneMode(m => m === 'upgrade' ? 'none' : 'upgrade')}>
+                3<StoneIcon size={10} /> Upgrade
               </button>
+              <button disabled={!isMyTurn || summaryOpen} onClick={() => setStoneMode(m => m === 'rest' ? 'none' : 'rest')}>Rest</button>
             </div>
             {stoneMode !== 'none' && (
               <div className="meta-stone-hint">
-                Click a card to {stoneMode === 'replace' ? 'swap (1S)' : 'cull (2S)'}
+                Select a card to {stoneMode === 'rest' ? 'set aside without using it' : stoneMode}. This ends your turn.
               </div>
             )}
 
@@ -1005,6 +1000,21 @@ export function App() {
                   Action: {view.players.find((p) => p.id === prompt.playerId)?.name}
                 </div>
 
+                {prompt.type === 'TRADE' && isMyPrompt && <div style={{ display: 'grid', gap: 6 }}>
+                  <b>Trade before winter · {offer.length}/3</b>
+                  <span>Give three resources in any combination</span>
+                  {(['food','wood','lore'] as const).map(k => (
+                    <button key={k} disabled={offer.length >= 3 || offer.filter(x => x === k).length >= viewerPlayer.resources[k]}
+                      onClick={() => setOffer([...offer,k])}>{k === 'lore' ? 'Stone' : k} · {offer.filter(x => x === k).length} / {viewerPlayer.resources[k]}</button>
+                  ))}
+                  {offer.length === 3 && (['food','wood','lore'] as const).map(receive => (
+                    <button key={receive} onClick={() => { sendCommand({ type: 'TRADE', give: offer, receive }); setOffer([]); }}>
+                      Take 1 {receive === 'lore' ? 'Stone' : receive}
+                    </button>
+                  ))}
+                  <button disabled={!offer.length} onClick={() => setOffer([])}>Clear offer</button>
+                  <button onClick={() => { setOffer([]); sendCommand({ type: 'SKIP_ACTION' }); }}>Finish trading</button>
+                </div>}
                 {prompt.type === 'SCORCH' && <>
                   <b>Mark an adjacent territory</b>
                   {prompt.targets.map(target => <button key={target} disabled={!isMyPrompt} onClick={() => sendCommand({ type: 'SCORCH', target })}>{view.territories[target]?.name}</button>)}
@@ -1050,6 +1060,12 @@ export function App() {
                         ? 'place your starting tile'
                         : 'Choose where and how to place'}
                     </div>
+                    {prompt.type === 'SETUP_PLACE_TILE' && prompt.choices.map(tileId => (
+                      <button key={tileId} disabled={!isMyPrompt || tileId === prompt.tileId}
+                        onClick={() => sendCommand({ type: 'SELECT_TILE', tileId })}>
+                        {tileId === prompt.tileId ? '✓ ' : ''}{TILES[tileId]?.name}
+                      </button>
+                    ))}
                     <TileMiniPreview tileId={prompt.tileId} rotation={exploreRotation} />
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 5 }}>
                       {ROTATIONS.map((rot, ri) => {
@@ -1070,6 +1086,10 @@ export function App() {
                   </div>
                 )}
 
+                {isMyPrompt && viewerPlayer.clanId === 'bear' && ['SETUP_PLACE_UNITS','CHOOSE_RECRUIT','RESPAWN_UNITS'].includes(prompt.type) &&
+                  !Object.values(view.territories).some(t => t.warchief[view.youId]) && (
+                    <label><input type="checkbox" checked={deployChief} onChange={e => setDeployChief(e.target.checked)} /> Deploy Kaija here</label>
+                  )}
                 {prompt.type === 'SETUP_PLACE_UNITS' && (
                   <div style={{ fontSize: 12 }}>
                     Setup: deploy your <b>{prompt.amount}</b> starting warriors
@@ -1124,6 +1144,8 @@ export function App() {
                             </button>
                           </div>
                           <div style={{ fontSize: 11, color: 'var(--muted)' }}>
+                            {(view.territories[moveFromId]?.warchief[view.youId] ?? 0) > 0 &&
+                              <label><input type="checkbox" checked={includeChief} onChange={e => setIncludeChief(e.target.checked)} /> Include Kaija on friendly or neutral moves</label>}
                             Click a highlighted destination on the board.
                           </div>
                         </>
@@ -1188,6 +1210,7 @@ export function App() {
                                 {bdef.harvestResources?.lore ? <span className="bld-stat-chip">+<StoneIcon size={11} />{bdef.harvestResources.lore}</span> : null}
                                 {bdef.harvestFame ? <span className="bld-stat-chip">+<FameIcon size={10} />{bdef.harvestFame}</span> : null}
                                 {bdef.recruitBonus ? <span className="bld-stat-chip">+⚔{bdef.recruitBonus}</span> : null}
+                                {bdef.defenseSkulls ? <span className="bld-stat-chip">+☠ {bdef.defenseSkulls}</span> : null}
                                 {bdef.combatDefenseBonus ? <span className="bld-stat-chip">+🛡{bdef.combatDefenseBonus}</span> : null}
                                 {bdef.handSizeBonus ? <span className="bld-stat-chip">+🃏{bdef.handSizeBonus}</span> : null}
                               </div>
@@ -1204,7 +1227,7 @@ export function App() {
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
                     <div style={{ fontSize: 12 }}>Place {prompt.amount} consolation units:</div>
                     {prompt.validTerritoryIds.map((tid) => (
-                      <button key={tid} onClick={() => sendCommand({ type: 'RESPAWN_UNITS', territoryId: tid })}>
+                      <button key={tid} onClick={() => sendCommand({ type: 'RESPAWN_UNITS', territoryId: tid, deployChief })}>
                         {view.territories[tid]?.name}
                       </button>
                     ))}
@@ -1292,7 +1315,7 @@ export function App() {
           setCombatUnits={setCombatUnits}
           onCommitFood={(food, units) => sendCommand({ type: 'COMBAT_FOOD', food, units })}
           onChooseDie={(choice) => sendCommand({ type: 'CHOOSE_DIE_FACE', choice })}
-          onRetreat={(territoryId) => sendCommand({ type: 'CHOOSE_RETREAT', territoryId })}
+          onRetreat={(territoryId, count) => sendCommand({ type: 'CHOOSE_RETREAT', territoryId, count })}
           onDismiss={() => sendCommand({ type: 'DISMISS_BATTLE' })}
         />
       )}
@@ -1304,7 +1327,8 @@ export function App() {
             <div className="market-draft-head">
               <div className="meta-eyebrow">{CLANS[viewerPlayer.clanId].name.toUpperCase()} · 3 STONE</div>
               <h2>Choose 1 Clan Upgrade Card</h2>
-              <p>Added directly into your hand for immediate play and permanently joins your deck.</p>
+              <p>Set aside {CARDS[view.yourHand[paymentIndex]!]?.name} and take an upgrade for your next turn.</p>
+              {view.yourHand[paymentIndex] !== 'unrest' && <label><input type="checkbox" checked={removePayment} onChange={e => setRemovePayment(e.target.checked)} /> Permanently remove the selected card</label>}
             </div>
             <div className="market-draft-fan">
               {view.yourClanUpgradesLeft!.map((cid) => {
@@ -1317,7 +1341,7 @@ export function App() {
                     variant="market"
                     onClick={() => {
                       setShowUpgradePicker(false);
-                      sendCommand({ type: 'STONE_UPGRADE', cardId: cid });
+                      sendCommand({ type: 'STONE_UPGRADE', cardId: cid, cardIndex: paymentIndex, remove: removePayment });
                     }}
                   />
                 );
@@ -1392,7 +1416,13 @@ export function App() {
             <h2>Final Standings</h2>
             <div className="game-over-list">
               {[...view.players]
-                .sort((a, b) => Number(view.winnerIds.includes(b.id)) - Number(view.winnerIds.includes(a.id)) || b.fame - a.fame)
+                .sort((a, b) => {
+                  const territoryCount = (id: string) => Object.values(view.territories).filter(t => t.ownerId === id).length;
+                  const buildingCount = (id: string) => view.buildings.filter(x => x.ownerId === id).length;
+                  return Number(view.winnerIds.includes(b.id)) - Number(view.winnerIds.includes(a.id)) ||
+                    b.fame - a.fame || territoryCount(b.id) - territoryCount(a.id) ||
+                    b.unitsOnMap - a.unitsOnMap || buildingCount(b.id) - buildingCount(a.id);
+                })
                 .map((p, idx) => {
                   const isWinner = view.winnerIds.includes(p.id);
                   const clan = CLANS[p.clanId];
@@ -1472,10 +1502,18 @@ export function App() {
                   variant="hand"
                   selected={stoneSelecting}
                   style={{ transform: `translateY(${lift}px) rotate(${angle}deg)` }}
-                  disabled={!isMyTurn || summaryOpen || (isUnrest && stoneMode !== 'replace')}
+                  disabled={!isMyTurn || summaryOpen || (isUnrest && (stoneMode === 'none' || stoneMode === 'cull'))}
                   onClick={() => {
                     if (summaryOpen) return;
-                    if (stoneMode === 'replace') {
+                    if (stoneMode === 'upgrade') {
+                      setPaymentIndex(idx);
+                      setRemovePayment(false);
+                      setShowUpgradePicker(true);
+                      setStoneMode('none');
+                    } else if (stoneMode === 'rest') {
+                      sendCommand({ type: 'REST_CARD', cardIndex: idx });
+                      setStoneMode('none');
+                    } else if (stoneMode === 'replace') {
                       sendCommand({ type: 'STONE_REPLACE', cardIndex: idx });
                       setStoneMode('none');
                     } else if (stoneMode === 'cull') {

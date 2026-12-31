@@ -11,7 +11,7 @@ export const CREATURES: Record<CreatureKind, CreatureDef> = {
     fameReward: 1,
     blocksHarvest: true,
     sharesTerritory: true,
-    movementPriority: ['units', 'buildings', 'resources'],
+    movementPriority: ['resources', 'units', 'buildings'],
     summary: 'A territory with this creature produces no territory Fame or resources at Harvest. Buildings still produce.',
   },
   brown_bear: {
@@ -23,7 +23,7 @@ export const CREATURES: Record<CreatureKind, CreatureDef> = {
     sharesTerritory: true,
     blocksBuildRecruit: true,
     blocksExploreMoveOut: true,
-    movementPriority: ['units', 'buildings', 'resources'],
+    movementPriority: ['buildings', 'resources', 'units'],
     summary: 'Players cannot build, recruit, explore, or move units out of its territory.',
   },
   draugr: {
@@ -44,7 +44,7 @@ export const CREATURES: Record<CreatureKind, CreatureDef> = {
     strength: 7,
     fameReward: 4,
     sharesTerritory: false,
-    movementPriority: ['units', 'buildings', 'resources'],
+    movementPriority: ['units', 'resources', 'buildings'],
     summary: 'Hostile myth: never shares territory, triggers combat (STR 7), grants +4 Fame if slain.',
   },
 };

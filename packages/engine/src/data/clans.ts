@@ -10,7 +10,6 @@ export const CLANS: Record<ClanId, ClanDef> = {
     badge: 'ST',
     powerSummary: 'Gain 1 Fame per controlled territory closed by exploring or conquered in battle.',
     startingUnits: 3,
-    startingResources: { food: 3, wood: 2, lore: 1 },
   },
   wolf: {
     id: 'wolf',
@@ -20,7 +19,6 @@ export const CLANS: Record<ClanId, ClanDef> = {
     badge: 'WF',
     powerSummary: 'Gain 1 Food when you win combat as the attacker.',
     startingUnits: 3,
-    startingResources: { food: 3, wood: 2, lore: 1 },
   },
   goat: {
     id: 'goat',
@@ -30,7 +28,6 @@ export const CLANS: Record<ClanId, ClanDef> = {
     badge: 'GT',
     powerSummary: 'Gain 1 Food when you build a small building, or 2 Food for a large building.',
     startingUnits: 3,
-    startingResources: { food: 4, wood: 2, lore: 0 },
   },
   raven: {
     id: 'raven',
@@ -40,7 +37,6 @@ export const CLANS: Record<ClanId, ClanDef> = {
     badge: 'RV',
     powerSummary: 'When Explore closes one or more of your territories, collect their resource yields immediately.',
     startingUnits: 3,
-    startingResources: { food: 2, wood: 3, lore: 1 },
   },
   boar: {
     id: 'boar',
@@ -50,7 +46,6 @@ export const CLANS: Record<ClanId, ClanDef> = {
     badge: 'BR',
     powerSummary: 'Gain 1 Stone when Explore closes no territories.',
     startingUnits: 3,
-    startingResources: { food: 3, wood: 1, lore: 2 },
   },
   bear: {
     id: 'bear',
@@ -60,7 +55,6 @@ export const CLANS: Record<ClanId, ClanDef> = {
     badge: 'BE',
     powerSummary: 'Kaija is worth 2 combat points, cannot enter enemy territories, and is excluded from Winter upkeep.',
     startingUnits: 3,
-    startingResources: { food: 3, wood: 2, lore: 1 },
     hasWarchief: true,
     startingNote: 'Kaija, the Armored Bear, joins your starting force.',
   },
@@ -72,7 +66,6 @@ export const CLANS: Record<ClanId, ClanDef> = {
     badge: 'SN',
     powerSummary: 'Place the Scorched Earth token before clan actions. Gain 1 combat point there; in Harvest, steal 1 resource from an enemy there.',
     startingUnits: 3,
-    startingResources: { food: 2, wood: 2, lore: 2 },
   },
 };
 

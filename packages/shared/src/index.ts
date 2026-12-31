@@ -140,6 +140,7 @@ export interface BuildingDef {
   alwaysHarvestFame?: boolean;
   recruitBonus?: number;
   combatDefenseBonus?: number;
+  defenseSkulls?: number;
   /** Extra cards drawn at Start of Year (hand size expansion!) */
   handSizeBonus?: number;
   summary: string;
@@ -148,7 +149,7 @@ export interface BuildingDef {
 export interface PlacedBuilding {
   id: string;
   defId: string;
-  ownerId: string;
+  ownerId: string | null;
   territoryId: string;
   regionKey: string;
   size: 'small' | 'large';
@@ -221,7 +222,7 @@ export interface ClanDef {
   badge: string;
   powerSummary: string;
   startingUnits: number;
-  startingResources: ResourceBag;
+
   hasWarchief?: boolean;
   startingNote?: string;
 }
@@ -282,11 +283,13 @@ export interface ActiveBattle {
 }
 
 export type PendingPrompt =
+  | { type: 'TRADE'; playerId: string }
   | { type: 'SCORCH'; playerId: string; targets: string[] }
   | { type: 'RAID'; playerId: string; targets: ResourceType[]; ownerId: string }
   | { type: 'HUNT'; playerId: string; targets: string[] }
   | {
       type: 'SETUP_PLACE_TILE';
+      choices: string[];
       playerId: string;
       tileId: string;
       validPlacements: PlacedTile[];
@@ -305,6 +308,7 @@ export type PendingPrompt =
     }
   | {
       type: 'CHOOSE_RECRUIT';
+      usedCamps?: string[];
       playerId: string;
       amount: number;
       validTerritoryIds: string[];
@@ -438,6 +442,7 @@ export interface YearSummaryPlayerRow {
   afterWinterFood: number;
   afterWinterWood: number;
   tookUnrest: boolean;
+  exhaustedUnrest?: boolean;
 }
 
 export interface CreatureMoveEvent {
@@ -487,6 +492,7 @@ export interface GameState {
   activeCardQueue: CardAction[];
   /** Turn/setup/end-of-year queues */
   setupQueue: string[];
+  setupHands: Record<string, string[]>;
   creaturePhaseQueue: string[];
   respawnQueue: string[];
   winterQueue: string[];
@@ -550,28 +556,31 @@ export interface ProjectedGameState {
 }
 
 export type GameCommand =
+  | { type: 'TRADE'; playerId: string; give: ResourceType[]; receive: ResourceType }
+  | { type: 'SELECT_TILE'; playerId: string; tileId: string }
+  | { type: 'REST_CARD'; playerId: string; cardIndex: number }
   | { type: 'SCORCH' | 'HUNT'; playerId: string; target: string }
   | { type: 'RAID'; playerId: string; target: ResourceType }
   | { type: 'SETUP_PLACE_TILE'; playerId: string; placement: PlacedTile }
-  | { type: 'SETUP_PLACE_UNITS'; playerId: string; territoryId: string }
+  | { type: 'SETUP_PLACE_UNITS'; playerId: string; territoryId: string; deployChief?: boolean }
   | { type: 'PLAY_CARD'; playerId: string; cardIndex: number }
   | { type: 'PASS'; playerId: string }
   | { type: 'DRAFT_CARD'; playerId: string; cardId: string }
   | { type: 'PLACE_TILE'; playerId: string; placement: PlacedTile }
-  | { type: 'RECRUIT'; playerId: string; territoryId: string }
-  | { type: 'MOVE'; playerId: string; fromId: string; toId: string; count: number }
+  | { type: 'RECRUIT'; playerId: string; territoryId: string; deployChief?: boolean }
+  | { type: 'MOVE'; playerId: string; fromId: string; toId: string; count: number; includeChief?: boolean }
   | { type: 'SKIP_ACTION'; playerId: string }
   | { type: 'BUILD'; playerId: string; territoryId: string; regionKey: string; buildingId: string }
   | { type: 'COMBAT_FOOD'; playerId: string; food: number; units?: number }
   | { type: 'ROLL_DIE'; playerId: string }
   | { type: 'CHOOSE_DIE_FACE'; playerId: string; choice: CombatDieChoice }
-  | { type: 'CHOOSE_RETREAT'; playerId: string; territoryId: string }
+  | { type: 'CHOOSE_RETREAT'; playerId: string; territoryId: string; count?: number }
   | { type: 'DISMISS_BATTLE'; playerId: string }
-  | { type: 'RESPAWN_UNITS'; playerId: string; territoryId: string }
+  | { type: 'RESPAWN_UNITS'; playerId: string; territoryId: string; deployChief?: boolean }
   | { type: 'CHOOSE_WILD'; playerId: string; choice: 'explore' | 'recruit' | 'move' | 'build' | 'food' }
   | { type: 'STONE_REPLACE'; playerId: string; cardIndex: number }
   | { type: 'STONE_CULL'; playerId: string; cardIndex: number }
-  | { type: 'STONE_UPGRADE'; playerId: string; cardId?: string }
+  | { type: 'STONE_UPGRADE'; playerId: string; cardId: string; cardIndex: number; remove?: boolean }
   | { type: 'CREATURE_TARGET'; playerId: string; territoryId: string };
 
 export const WINTER_UPKEEP_TABLE: Array<{

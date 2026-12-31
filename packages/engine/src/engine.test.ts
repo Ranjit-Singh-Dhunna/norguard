@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { getClosedTerritoryFame, getWinterUpkeep, type PlacedTile } from '@norguard/shared';
 import {
   CREATURES,
+  CARDS,
   buildCreatureDeck,
   TILES,
   computeFinalFame,
@@ -558,7 +559,7 @@ describe('Northgard: Uncharted Lands: Core Rules Engine', () => {
     expect(state.placedTiles).toHaveLength(1); // Only 1 center tile!
     expect(state.pendingPrompt?.type).toBe('SETUP_PLACE_TILE');
 
-    for (const pid of ['p1', 'p2', 'p3']) {
+    for (const pid of ['p1', 'p2', 'p3', 'p1', 'p2', 'p3']) {
       expect(state.pendingPrompt?.type).toBe('SETUP_PLACE_TILE');
       expect(state.pendingPrompt?.playerId).toBe(pid);
       const prTile = state.pendingPrompt!.type === 'SETUP_PLACE_TILE' ? state.pendingPrompt! : null;
@@ -579,7 +580,7 @@ describe('Northgard: Uncharted Lands: Core Rules Engine', () => {
 
     expect(state.phase).toBe('actions');
     expect(state.year).toBe(1);
-    expect(state.placedTiles).toHaveLength(4); // 1 center + 3 player starting tiles
+    expect(state.placedTiles).toHaveLength(7); // two outposts each
     // Every starting tile placed during Setup must be strictly 1x1!
     for (const pt of state.placedTiles) {
       expect(TILES[pt.tileId]!.cells.length).toBe(1);
@@ -878,10 +879,12 @@ describe('Northgard: Uncharted Lands: Core Rules Engine', () => {
     state.players[0]!.drawPile = ['start_recruit', 'start_feast'];
     state.players[0]!.discardPile = [];
 
-    // 1 Stone Swap: discards card to discardPile and draws 1
+    // 1 Stone Swap: sets the card aside and draws 1
     state = dispatchCommand(state, { type: 'STONE_REPLACE', playerId: 'p1', cardIndex: 0 });
     expect(state.players[0]!.resources.lore).toBe(5);
-    expect(state.players[0]!.discardPile).toContain('start_move');
+    expect(state.players[0]!.activeCards).toContain('start_move');
+    expect(state.currentPlayerId).toBe('p2');
+    state.currentPlayerId = 'p1';
     expect(state.players[0]!.hand).toHaveLength(2);
 
     // 2 Stone Cull: permanently removes non-Unrest card (NOT added to discard) and draws 2
@@ -898,10 +901,11 @@ describe('Northgard: Uncharted Lands: Core Rules Engine', () => {
     expect(state.players[0]!.discardPile.length).toBe(discardBefore);
     expect(state.players[0]!.hand).toHaveLength(3);
 
-    // 3 Stone Upgrade: draws a Development card straight into hand
-    state = dispatchCommand(state, { type: 'STONE_UPGRADE', playerId: 'p1' });
+    expect(state.currentPlayerId).toBe('p2');
+    state.currentPlayerId = 'p1';
+    state = dispatchCommand(state, { type: 'STONE_UPGRADE', playerId: 'p1', cardIndex: 0, cardId: state.players[0]!.clanUpgradesLeft![0]! });
     expect(state.players[0]!.resources.lore).toBe(0);
-    expect(state.players[0]!.hand).toHaveLength(4);
+    expect(state.players[0]!.hand).toHaveLength(3);
 
     // Projected state exposes exact sub-region units
     const view = projectStateForPlayer(state, 'p1');
@@ -961,7 +965,7 @@ describe('Northgard: Uncharted Lands: Core Rules Engine', () => {
     expect(cove.internalBorders[0]!.svgPath).toContain('54 24 52 50');
   });
 
-  it('restricts Carved Stone (triangle) slots strictly to Stone buildings and enforces 2 Move cost on rough walls', () => {
+  it('allows all small structures in triangle slots and enforces 2 Move cost on rough walls', () => {
     let state = createGame(
       [
         { id: 'p1', name: 'Asta', clanId: 'stag' },
@@ -982,13 +986,13 @@ describe('Northgard: Uncharted Lands: Core Rules Engine', () => {
     state.players[0]!.resources.wood = 5;
     state.players[0]!.hand = ['start_build', 'start_move', 'dev_forced_march'];
 
-    // Build on Carved Stone (triangle) slot -> MUST offer Runestone ONLY!
+    // A triangle also accepts ordinary small structures.
     let next = dispatchCommand(state, { type: 'PLAY_CARD', playerId: 'p1', cardIndex: 0 });
     expect(next.pendingPrompt?.type).toBe('CHOOSE_BUILD');
     if (next.pendingPrompt?.type === 'CHOOSE_BUILD') {
       const stoneOpt = next.pendingPrompt.validOptions.find((o) => o.slotType === 'small-stone')!;
       expect(stoneOpt).toBeDefined();
-      expect(stoneOpt.buildingIds).toEqual(['runestone']);
+      expect(stoneOpt.buildingIds).toEqual(expect.arrayContaining(['runestone', 'food_silo']));
     }
 
     // Move 1 across rough border A<->B -> MUST NOT be in validPairs!
@@ -1237,5 +1241,131 @@ describe('Clan and creature interactions', () => {
     const view = projectStateForPlayer(game, 'a');
     expect(view.players[0]!.fame).toBe(computeFinalFame(game, game.players[0]!));
     expect(view.maxYears).toBe(game.config.maxYears);
+  });
+});
+
+describe('Outposts, markets and winter', () => {
+  const seats = [
+    { id: 'a', name: 'Alva', clanId: 'goat' as const },
+    { id: 'b', name: 'Bryn', clanId: 'boar' as const },
+  ];
+  const quick = () => createGame(seats, 91, { creaturesEnabled: false });
+  function passBoth(game: ReturnType<typeof createGame>) {
+    game.marketCards = [];
+    for (const playerId of ['a','b']) game = dispatchCommand(game, { type: 'PASS', playerId });
+    return game;
+  }
+
+  it('offers only legal draft switches and keeps both setup rounds playable', () => {
+    for (const seed of [1,7,19]) {
+      let game = createGame([...seats, ...['c','d','e'].map(id => ({ id, name: id, clanId: 'stag' as const }))], seed, { interactiveSetup: true });
+      expect(game.players.map(p => p.resources.food)).toEqual([2,2,2,3,3]);
+      for (let n = 0; n < 10; n++) {
+        const pr = game.pendingPrompt!;
+        if (pr.type !== 'SETUP_PLACE_TILE') throw new Error('Expected a setup tile');
+        const playerId = pr.playerId;
+        const tileId = pr.choices.at(-1)!;
+        game = dispatchCommand(game, { type: 'SELECT_TILE', playerId, tileId });
+        const selected = game.pendingPrompt!;
+        if (selected.type !== 'SETUP_PLACE_TILE') throw new Error('Expected placement');
+        expect(selected.tileId).toBe(tileId);
+        game = dispatchCommand(game, { type: 'SETUP_PLACE_TILE', playerId, placement: selected.validPlacements[0]! });
+        const units = game.pendingPrompt!;
+        if (units.type !== 'SETUP_PLACE_UNITS') throw new Error('Expected placement of troops');
+        game = dispatchCommand(game, { type: 'SETUP_PLACE_UNITS', playerId, territoryId: units.validTerritoryIds[0]! });
+      }
+      expect(game.phase).toBe('actions');
+      expect(game.tileDeck.length + game.placedTiles.length).toBe(35);
+    }
+  });
+
+  it('deals two early markets, advanced markets, then achievements', () => {
+    let game = quick();
+    for (let year = 1; year <= 7; year++) {
+      expect(game.marketCards).toHaveLength(2);
+      for (const id of game.marketCards) {
+        if (year === 7) expect(CARDS[id]?.deck).toBe('achievement');
+        else expect(CARDS[id]?.tier).toBe(year <= 2 ? 'early' : 'advanced');
+      }
+      game = passBoth(game);
+    }
+    expect(game.phase).toBe('game_over');
+  });
+
+  it('rejects overdrafts and permits mixed offers before winter', () => {
+    const base = quick();
+    base.config.interactiveSetup = true;
+    base.players[0]!.resources = { food: 2, wood: 3, lore: 1 };
+    let game = passBoth(base);
+    expect(game.pendingPrompt?.type).toBe('TRADE');
+    const before = { ...game.players[0]!.resources };
+    expect(() => dispatchCommand(game, { type: 'TRADE', playerId: 'a', give: ['lore','lore','lore'], receive: 'food' })).toThrow();
+    game = dispatchCommand(game, { type: 'TRADE', playerId: 'a', give: ['lore','wood','wood'], receive: 'food' });
+    expect(game.players[0]!.resources).toEqual({ food: before.food+1, wood: before.wood-2, lore: before.lore-1 });
+    for (const playerId of ['a','b']) game = dispatchCommand(game, { type: 'SKIP_ACTION', playerId });
+    expect(game.year).toBe(2);
+  });
+
+  it('never respawns on enemy armies when no empty territory exists', () => {
+    const game = quick();
+    game.regionUnits = {};
+    for (const t of Object.values(game.territories)) game.regionUnits[t.memberRegions[0]!] = { b: 1 };
+    refreshBoard(game);
+    const next = passBoth(game);
+    const pr = next.pendingPrompt;
+    if (pr?.type !== 'RESPAWN_UNITS') throw new Error('Expected a new frontier');
+    expect(next.placedTiles.length).toBeGreaterThan(game.placedTiles.length);
+    expect(pr.validTerritoryIds.every(id => !next.territories[id]?.ownerId)).toBe(true);
+    game.tileDeck = [];
+    const exhausted = passBoth(game);
+    expect(Object.values(exhausted.territories).some(t => t.units.a)).toBe(false);
+  });
+
+  it('uses a direct penalty after ten Unrest cards', () => {
+    const game = quick();
+    game.players[1]!.unrestCount = 10;
+    game.players[0]!.resources = { food: 0, wood: 0, lore: 0 };
+    game.regionUnits[regionKey('tile_start_hub',0,'A')] = { a: 13 };
+    refreshBoard(game);
+    const next = passBoth(game);
+    expect(next.players[0]!.unrestCount).toBe(0);
+    expect(next.lastYearSummary?.players[0]?.exhaustedUnrest).toBe(true);
+    expect(next.players[0]!.fame).toBe(next.lastYearSummary!.players[0]!.afterHarvestFame - 5);
+  });
+
+  it('transfers an abandoned Forge to the next occupant and grants a yearly draw', () => {
+    const game = quick();
+    const t = Object.values(game.territories).find(t => t.ownerId === 'a')!;
+    const key = t.memberRegions[0]!;
+    game.buildings.push({ id: 'forge1', defId: 'forge', territoryId: t.id, regionKey: key, ownerId: 'a', size: 'large' });
+    for (const k of t.memberRegions) delete game.regionUnits[k];
+    refreshBoard(game);
+    expect(game.buildings[0]?.ownerId).toBeNull();
+    game.regionUnits[key] = { b: 2 };
+    const other = Object.values(game.territories).find(x => !x.ownerId && x.id !== t.id)!;
+    game.regionUnits[other.memberRegions[0]!] = { a: 2 };
+    refreshBoard(game);
+    expect(game.buildings[0]?.ownerId).toBe('b');
+    expect(passBoth(game).players[1]?.hand).toHaveLength(5);
+  });
+
+  it('splits a losing army across two exits without duplicating survivors', () => {
+    let game = quick();
+    const from = Object.values(game.territories).find(t => t.ownerId === 'a')!;
+    const dest = Object.values(game.territories).find(t => t.ownerId === 'b')!;
+    game.regionUnits[dest.memberRegions[0]!] = { b: 12 };
+    refreshBoard(game);
+    game.players[0]!.hand = ['start_move'];
+    game = dispatchCommand(game, { type: 'PLAY_CARD', playerId: 'a', cardIndex: 0 });
+    game = dispatchCommand(game, { type: 'MOVE', playerId: 'a', fromId: from.id, toId: dest.id, count: 3 });
+    for (const playerId of ['a','b']) game = dispatchCommand(game, { type: 'COMBAT_FOOD', playerId, food: 0 });
+    while (game.pendingPrompt?.type === 'CHOOSE_DIE_FACE') game = dispatchCommand(game, { type: 'CHOOSE_DIE_FACE', playerId: game.currentPlayerId, choice: { axes: 1, skulls: 0 } });
+    const pr = game.pendingPrompt!;
+    if (pr.type !== 'CHOOSE_RETREAT') throw new Error('Expected retreat choices');
+    game = dispatchCommand(game, { type: 'CHOOSE_RETREAT', playerId: 'a', territoryId: pr.validTerritoryIds[0]!, count: 1 });
+    expect(game.pendingPrompt?.type).toBe('CHOOSE_RETREAT');
+    game = dispatchCommand(game, { type: 'CHOOSE_RETREAT', playerId: 'a', territoryId: pr.validTerritoryIds[1]! });
+    expect(game.pendingPrompt?.type).toBe('BATTLE_RESULT');
+    expect(Object.values(game.territories).reduce((sum,t) => sum + (t.units.a ?? 0),0)).toBe(pr.survivingUnits);
   });
 });

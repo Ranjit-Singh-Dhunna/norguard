@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { ActiveBattle, CombatDieChoice, PendingPrompt, ProjectedGameState } from '@norguard/shared';
 import { CLANS, CREATURES } from '@norguard/engine';
 import { DiceRoller3D } from './DiceRoller3D';
@@ -13,7 +14,7 @@ interface BattleOverlayProps {
   setCombatUnits: (v: number) => void;
   onCommitFood: (food: number, units: number) => void;
   onChooseDie: (choice: CombatDieChoice) => void;
-  onRetreat: (territoryId: string) => void;
+  onRetreat: (territoryId: string, count: number) => void;
   onDismiss: () => void;
 }
 
@@ -30,6 +31,7 @@ export function BattleOverlay({
   onRetreat,
   onDismiss,
 }: BattleOverlayProps) {
+  const [retreatCount, setRetreatCount] = useState<number | null>(null);
   const att = state.players.find((p) => p.id === battle.attackerId)!;
   const attClan = CLANS[att.clanId];
   const isCreature = battle.defenderId === 'creature';
@@ -218,7 +220,7 @@ export function BattleOverlay({
                 <b>+{battle.attackerDieChoice.axes}</b>
               </span>
             )}
-            {(battle.attackerDieChoice?.skulls ?? 0) > 0 && (
+            {(battle.attackerSkullsDealt ?? battle.attackerDieChoice?.skulls ?? 0) > 0 && (
               <span className="ng-stat-chip skull">
                 <SkullIcon size={12} />
                 <b>{battle.attackerDieChoice!.skulls}</b>
@@ -342,10 +344,10 @@ export function BattleOverlay({
                 <b>+{battle.defenderDieChoice.axes}</b>
               </span>
             )}
-            {(battle.defenderDieChoice?.skulls ?? 0) > 0 && (
+            {(battle.defenderSkullsDealt ?? battle.defenderDieChoice?.skulls ?? 0) > 0 && (
               <span className="ng-stat-chip skull">
                 <SkullIcon size={12} />
-                <b>{battle.defenderDieChoice!.skulls}</b>
+                <b>{battle.defenderSkullsDealt ?? battle.defenderDieChoice!.skulls}</b>
               </span>
             )}
             {battle.defenderUnitsLost ? (
@@ -476,8 +478,11 @@ export function BattleOverlay({
             Retreat <b>{prompt.survivingUnits}</b> surviving warrior{prompt.survivingUnits === 1 ? '' : 's'}:
           </div>
           <div className="ng-choice-row" style={{ flexWrap: 'wrap' }}>
-            {prompt.validTerritoryIds.map((tid) => (
-              <button key={tid} onClick={() => onRetreat(tid)}>
+            <label>Send {Math.min(retreatCount ?? prompt.survivingUnits, prompt.survivingUnits)} troops
+            <input type="range" min={1} max={prompt.survivingUnits} value={Math.min(retreatCount ?? prompt.survivingUnits, prompt.survivingUnits)} onChange={e => setRetreatCount(Number(e.target.value))} />
+          </label>
+          {prompt.validTerritoryIds.map((tid) => (
+              <button key={tid} onClick={() => { onRetreat(tid, Math.min(retreatCount ?? prompt.survivingUnits, prompt.survivingUnits)); setRetreatCount(null); }}>
                 → {state.territories[tid]?.name}
               </button>
             ))}

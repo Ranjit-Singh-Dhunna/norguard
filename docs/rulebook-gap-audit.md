@@ -1,48 +1,28 @@
-# Northgard rules gap audit
+# Norguard gameplay audit
 
-Reference: [Northgard: Uncharted Lands rulebook](https://www.rulespal.com/northgard-uncharted-lands/rulebook), core rules plus the Creatures module. Checked against the engine on 2026-12-31.
+The [public rules reference](https://www.rulespal.com/northgard-uncharted-lands/rulebook) informed this review. Norguard uses its own card pool, creature preferences and digital turn flow.
 
-## Fixed in this audit
+## Changes in this pass
 
-- **Remove a card:** removing a card for 2 Lore now draws two replacement cards, matching the rulebook. It remains impossible to remove Unrest.
-- **Final Fame tie-break:** after Fame, ties now use controlled territories, units on the map, then buildings. Leftover resources are already counted in sets of three for Fame and are not an additional tie-break.
-- **Ten-year variant:** the domination win condition is disabled when `maxYears` is 10; the game can only end on final Fame.
+- Interactive players choose among legal starting tiles twice. Unused tiles return to the deck. A replacement is offered if a hand is blocked. Starting supplies follow seat order.
+- The market advances from early to advanced to achievements. Long matches refill tiers from a fresh shuffled batch of the game's own cards.
+- Stone actions consume a turn. Rest sets a card aside. Swapping keeps the spent card out of the draw pool. Upgrades require a hand card and a remaining clan upgrade.
+- Buildings follow occupation. Vacated buildings have no owner. A contested building retains its defending owner until combat resolves. Triangle slots accept small buildings. New construction cannot duplicate a type within a territory. Merged Training Camps each contribute once per recruit action.
+- Towers inflict defensive casualties. Forges give a draw next year. Longhouses and Menhirs are additional local structures.
+- Players can choose when to deploy Kaija and include the bear in a partial friendly move. Retreats can be divided across multiple exits using the battle panel.
+- Interactive harvest offers repeatable trades before winter. Quick-start simulations skip trading. When Unrest runs out, another shortage costs Fame and a draw-pile card.
+- Victory precedes respawn. If a player has no safe site, the game tries the first legal frontier placement. If none exists, troops remain in reserve.
+- Creatures have distinct movement preferences by species. Wolves seek resources, bears seek buildings, and Draugr and Valkyries favor armies with different secondary criteria. Equal scores use a stable automatic tie-break. The flat board displays multiple creatures in a territory.
 
-## Verified gaps still in the engine
+## Remaining differences and open issues
 
-### Setup and development deck
+1. Combat interrupts movement immediately. There is no opportunity to declare several simultaneous attacks and choose their order. Retreat routes do not account for future battles.
+2. Construction has no finite per-building inventory. Only slots, resources and local duplicate checks limit construction.
+3. The market uses original effects and quantities. Achievements are revealed in the final year, so players cannot plan around visible goals at setup. Creature preferences use species, without individual miniature colors or card-specific variants.
+4. A returning player cannot choose the position of a new frontier tile. If the deck has no legal site and no neutral territory later opens, the player can remain without troops.
+5. A trade or combat prompt can stall a room when its owner disconnects. There is no automatic timeout decision in the engine.
+6. The engine supports a longer match, but the multiplayer room starts with default settings. There is no team scoring mode.
 
-- In setup, each player draws three map tiles, chooses one for the first placement lap and one for the second, then returns the unused third tile to the shuffled tile pile. The current interactive setup chooses/deals a single tile automatically per turn. It also does not model both placement rounds as separate clockwise laps with each player's second army in a distinct territory.
-- Starting resources are assigned by seat: seats 1–3 get 2 Food/2 Wood; seats 4–5 get 3 Food/2 Wood. The engine currently assigns resources from clan definitions instead.
-- The base Development deck is 16 Early + 36 Advanced cards. Early cards are used in years 1–2; Advanced cards in years 3–6; Achievement cards replace the market in year 7. `buildDevelopmentDeck()` currently builds 24 early + 30 advanced entries and shuffles them together, so both counts and year gating are wrong. Card identity/effects also need an authoritative full-card transcription before this can be corrected safely.
-- Setup randomly chooses the first player in the physical game. Current seed behavior should be considered a digital equivalent, but player order and setup dealing need to remain separately randomized from room creator/player-list order.
+## Verification
 
-### Clan powers and creatures
-
-The engine now applies clan bonuses at build, exploration, battle and harvest. Creature movement precedes harvest. The deck uses a player-count-dependent opening stack. Sharing creatures can be challenged after movement, and Valkyries interrupt play for combat. The year replay follows this order.
-
-Remaining differences and limitations
-
-- All creatures currently use the same movement priority (units, building points, resource production). The public example establishes that order for a Draugr. Individual card priorities and color variants are unverified. Exact ties resolve automatically by territory ID as requested for digital play.
-- Kaija deploys automatically alongside warriors. Players cannot choose Kaija separately in a mixed stack. The engine counts two combat points and excludes Kaija from winter upkeep.
-- When multiple creatures share a territory, the engine considers all effects and offers individual challenges. The flat board displays only the first creature. Creature challenges resolve sequentially, without advance declaration of all battles.
-- The game resolves player attacks as soon as armies meet. Later moves can therefore use information from earlier combat rolls.
-
-### Additional findings from the engine review
-
-- **Second chance** — When no empty territory is available, the fallback in `continueRespawnQueue` puts units in the first territory, potentially creating opposing armies without a battle. It also runs before the victory check, which can change final standings. This is the highest priority remaining issue.
-- **Stone actions** — A swap can redraw its own card when the draw pile is empty because it goes directly into discard. Stone actions currently keep the turn. Upgrading consumes no hand card and draws from the development deck after both upgrades are taken. There is no separate way to spend a turn playing a card without its effect.
-- **Building spaces** — The triangle slot accepts only Runestones. It excludes regular small structures. The build menu also allows repeated structures of the same type in a territory.
-- **Building effects** — Defense Towers add strength instead of casualties. Forges add defense and wood instead of a draw. Training Camps apply once per recruit click regardless of how many camps are present. Longhouses and Menhirs are custom additions.
-- **Ownership** — Moving into an abandoned territory with buildings does not reliably transfer the stored building owner. Check income, combat defense, draw bonuses and final scoring after a change of control.
-- **Standings** — Fixed the year label and projected final Fame, which previously omitted card and leftover resource points. Winners display first. Lower ranks tied on Fame are still displayed in seat order.
-
-### Rules coverage to keep open
-
-- **Card catalogue:** the engine's current development and clan cards are a locally authored approximation, not the complete verified 52-card development deck and exact 21 clan cards. Printed card exceptions override default actions, so these need card-front evidence before claiming parity.
-- **Achievement market:** the rulebook randomly reveals achievements equal to player count at setup. Verify the app's selection and exhaustion behavior once the complete catalogue is transcribed.
-- **Harvest trading:** the rulebook lets players trade any three resources for one resource during Harvest. The game state currently gains Harvest outputs but has no explicit trade command/phase prompt.
-- **Unrest exhaustion:** the physical supply is ten Unrest cards; once exhausted, a player instead loses 5 Fame immediately and discards the top draw-pile card. The current engine inserts Unrest indefinitely.
-- **Combat and retreat:** verify all-card move bonuses, simultaneous combats chosen in order, attacker/defender casualty processing, retreat splitting over several legal adjacent territories, and blocking retreat through territories involved in combat. The current retreat command selects one destination for all survivors.
-- **Tile legality:** the rulebook forbids a tile placement that merges different players' units and requires continuing border lines. Keep checking irregular edge/corner cases, especially candidate placements next to multi-territory regions.
-- **Building ownership and territory merging:** buildings may coexist after exploration merges territories, including duplicates of one type that were built in separate prior territories. Avoid applying the normal same-territory duplicate restriction retroactively during a merge.
+The engine suite includes multi-year simulations and targeted tests for setup, progression, building control, trades, retreat splitting, respawn, and Unrest. Browser interaction and multiplayer reconnection require separate verification.

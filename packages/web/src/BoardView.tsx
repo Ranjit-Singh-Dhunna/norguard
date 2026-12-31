@@ -955,7 +955,7 @@ export function BoardView({
           {Object.values(state.territories).map((t) => {
             const { x, y } = t.centroid;
             const unitEntries = Object.entries(t.units).filter(([, n]) => n > 0);
-            const creature = t.creatureId ? state.creatures.find((c) => c.id === t.creatureId) : null;
+            const creatures = state.creatures.filter(c => c.territoryId === t.id);
             const isDest = destTerritoryIds.has(t.id);
             const isSource = sourceTerritoryIds.has(t.id);
             const slotOccupiedHere = state.buildings.some((b) => b.territoryId === t.id);
@@ -1028,7 +1028,7 @@ export function BoardView({
                     t.memberRegions.some((rk) => rk.includes('tile_den_bear_01') && rk.endsWith(':A'));
 
                   let armyAnchorX = x;
-                  let armyAnchorY = y + (creature ? 10 : 0);
+                  let armyAnchorY = y + (creatures.length ? 10 : 0);
                   if (unitEntries.length > 1) {
                     armyAnchorX = x + (ui === 0 ? -20 : 20);
                   } else if (isMergedHubBear) {
@@ -1096,7 +1096,7 @@ export function BoardView({
                 })}
 
                 {/* REAL 3D GLB Monster / Creature Miniature Model! */}
-                {creature && (() => {
+                {creatures.map((creature, index) => {
                   const cdef = CREATURES[creature.kind];
                   const modelUrl = getModelSprite(`creature_${creature.kind}`);
                   const cHover: HoverInfo = {
@@ -1105,13 +1105,14 @@ export function BoardView({
                     lines: [
                       cdef.summary,
                       `Defeat Reward: +${cdef.fameReward}★ Fame`,
-                      'End of Year: moves to adjacent player territory (ignores rough borders).',
+                      'Before harvest: prefers adjacent player territories (ignores rough borders).',
                     ],
                     modelUrl,
                   };
                   return (
                     <g
-                      transform={`translate(${x + 2}, ${y + (unitEntries.length > 0 ? -18 : -4)})`}
+                      key={creature.id}
+                      transform={`translate(${x + 2 + (index - (creatures.length - 1) / 2) * Math.min(34, 78 / creatures.length)}, ${y + (unitEntries.length > 0 ? -18 : -4)}) scale(${Math.min(1, 1.8 / creatures.length)})`}
                       onPointerMove={(e) => showHover(cHover, e)}
                       onPointerLeave={clearHover}
                       onClick={(e) => {
@@ -1139,7 +1140,7 @@ export function BoardView({
                       </text>
                     </g>
                   );
-                })()}
+                })}
               </g>
             );
           })}

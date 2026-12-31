@@ -193,7 +193,12 @@ export function refreshBoard(
   // Remap buildings to their new merged territory IDs
   for (const b of state.buildings) {
     const tid = findTerritoryIdForRegionKey(state.territories, b.regionKey);
-    if (tid) b.territoryId = tid;
+    if (tid) {
+      b.territoryId = tid;
+      const t = state.territories[tid]!;
+      const armies = new Set([...Object.keys(t.units), ...Object.keys(t.warchief)].filter(id => (t.units[id] ?? 0) + (t.warchief[id] ?? 0) > 0));
+      if (armies.size <= 1) b.ownerId = armies.values().next().value ?? null;
+    }
   }
 
   // Remap creatures to their new merged territory IDs
@@ -246,8 +251,7 @@ export function createGame(
   const config: GameRulesConfig = { ...DEFAULT_CONFIG, ...configOverride };
   let rngState = seed | 0;
 
-  const players: PlayerState[] = playersInput.map((input) => {
-    const clan = CLANS[input.clanId];
+  const players: PlayerState[] = playersInput.map((input, seat) => {
     const startingWithClan = [...STARTING_DECK_IDS, `clan_${input.clanId}`];
     const deckShuffle = shuffle(startingWithClan, rngState);
     rngState = deckShuffle.nextState;
@@ -255,7 +259,7 @@ export function createGame(
       id: input.id,
       name: input.name,
       clanId: input.clanId,
-      resources: { ...clan.startingResources },
+      resources: { food: seat < 3 ? 2 : 3, wood: 2, lore: 0 },
       fame: 0,
       reserveUnits: 12, // ample reserve pool for base game
       drawPile: deckShuffle.items,
@@ -271,8 +275,18 @@ export function createGame(
 
   const tileDeckSh = shuffle(buildExploreTileDeck(), rngState);
   rngState = tileDeckSh.nextState;
-  const devDeckSh = shuffle(buildDevelopmentDeck(), rngState);
-  rngState = devDeckSh.nextState;
+  const developmentDeck: string[] = [];
+  const pool = buildDevelopmentDeck();
+  for (const tier of ['early', 'advanced'] as const) {
+    const years = tier === 'early' ? Math.min(2, config.maxYears - 1) : Math.max(0, config.maxYears - 3);
+    const candidates = pool.filter(id => CARDS[id]?.tier === tier);
+    if (!candidates.length) throw new Error('Empty development tier.');
+    for (let left = years * players.length; left > 0; left -= candidates.length) {
+      const batch = shuffle(candidates, rngState);
+      rngState = batch.nextState;
+      developmentDeck.push(...batch.items.slice(0, left));
+    }
+  }
   const achDeckSh = shuffle(buildAchievementDeck(), rngState);
   rngState = achDeckSh.nextState;
   const creatureDeckSh = buildCreatureDeck(players.length, rngState);
@@ -314,13 +328,14 @@ export function createGame(
     creatures: [],
     creatureDeck: creatureDeckSh.cards,
     creatureDiscardPile: [],
-    developmentDeck: devDeckSh.items,
-    achievementDeck: achDeckSh.items,
+    developmentDeck,
+    achievementDeck: achDeckSh.items.slice(0, players.length),
     marketCards: [],
     activeBattle: null,
     pendingPrompt: null,
     activeCardQueue: [],
-    setupQueue: config.interactiveSetup ? players.map((p) => p.id) : [],
+    setupHands: {},
+    setupQueue: config.interactiveSetup ? [...players, ...players].map(p => p.id) : [],
     creaturePhaseQueue: [],
     respawnQueue: [],
     winterQueue: [],
@@ -333,10 +348,11 @@ export function createGame(
   };
 
   if (config.interactiveSetup) {
+    for (const p of players) state.setupHands[p.id] = state.tileDeck.splice(0, 3);
     refreshBoard(state);
     addLog(
       state,
-      `Setup begins with 1 center tile (Longship Shore). ${players.length} players take turns placing their starting tile & 3 warriors.`,
+      `Setup begins with 1 center tile (Longship Shore). ${players.length} players establish two outposts each.`,
     );
     promptNextSetupPlayer(state);
     return state;
@@ -376,103 +392,43 @@ export function createGame(
   return state;
 }
 
+function setupPlacements(state: GameState, pid: string, id: string) {
+  return getValidTilePlacements(state.placedTiles, state.territories, id, pid, state.regionUnits,
+    state.regionWarchief, { requirePlayerOpenEdge: false }).filter(placement => {
+      const tiles = [...state.placedTiles, placement];
+      const territories = recomputeTerritories(tiles, state.regionUnits, state.regionWarchief, state.buildings, state.creatures);
+      const keys = new Set(TILES[id]!.regions.map(r => regionKey(id, tiles.length - 1, r.id)));
+      return Object.values(territories).some(t => !t.ownerId && t.memberRegions.some(k => keys.has(k)));
+    });
+}
+
 function promptNextSetupPlayer(state: GameState) {
-  if (state.setupQueue.length === 0) {
+  const pid = state.setupQueue.shift();
+  if (!pid) {
+    const deck = shuffle([...state.tileDeck, ...Object.values(state.setupHands).flat()], state.rngState);
+    state.tileDeck = deck.items;
+    state.rngState = deck.nextState;
+    state.setupHands = {};
     beginStartOfYear(state);
     return;
   }
-  const pid = state.setupQueue.shift()!;
   state.currentPlayerId = pid;
-
-  // During Setup, deal STRICTLY 1x1 square multi-region tiles (never polyominoes!)
-  const orderedIndices = [
-    ...state.tileDeck
-      .map((id, idx) => ({
-        id,
-        idx,
-        cells: TILES[id]?.cells.length ?? 99,
-        regions: TILES[id]?.regions.length ?? 0,
-      }))
-      .filter((x) => x.cells === 1 && x.regions >= 2)
-      .map((x) => x.idx),
-    ...state.tileDeck
-      .map((id, idx) => ({
-        id,
-        idx,
-        cells: TILES[id]?.cells.length ?? 99,
-        regions: TILES[id]?.regions.length ?? 0,
-      }))
-      .filter((x) => x.cells === 1 && x.regions < 2)
-      .map((x) => x.idx),
-  ];
-
-  let chosenTileId = 'tile_meadow_split_01';
-  let valid: PlacedTile[] = [];
-  for (const idx of orderedIndices) {
-    const tid = state.tileDeck[idx]!;
-    const v = getValidTilePlacements(
-      state.placedTiles,
-      state.territories,
-      tid,
-      pid,
-      state.regionUnits,
-      state.regionWarchief,
-      { requirePlayerOpenEdge: false },
-    );
-    if (v.length > 0) {
-      chosenTileId = tid;
-      valid = v;
-      state.tileDeck.splice(idx, 1);
-      break;
+  const hand = state.setupHands[pid]!;
+  const choices = [...new Set(hand)].filter(id => setupPlacements(state, pid, id).length);
+  if (!choices.length) {
+    const index = state.tileDeck.findIndex(id => setupPlacements(state, pid, id).length);
+    if (index < 0) {
+      addLog(state, 'No legal outpost site remains.');
+      promptNextSetupPlayer(state);
+      return;
     }
+    const replacement = state.tileDeck.splice(index,1)[0]!;
+    choices.push(replacement);
+    hand.push(replacement);
   }
-
-  // Final safety fallback using a fresh 1x1 borderless tile if every deck tile is blocked
-  if (valid.length === 0) {
-    valid = getValidTilePlacements(
-      state.placedTiles,
-      state.territories,
-      'tile_meadow_split_01',
-      pid,
-      state.regionUnits,
-      state.regionWarchief,
-      { requirePlayerOpenEdge: false },
-    );
-    chosenTileId = 'tile_meadow_split_01';
-  }
-  if (valid.length === 0) {
-    valid = getValidTilePlacements(
-      state.placedTiles,
-      state.territories,
-      'tile_stone_ridge_01',
-      pid,
-      state.regionUnits,
-      state.regionWarchief,
-      { requirePlayerOpenEdge: false },
-    );
-    chosenTileId = 'tile_stone_ridge_01';
-  }
-  if (valid.length === 0) {
-    // Allow touching any border edge without illegal combat merge
-    const fallbackCandidates: PlacedTile[] = [
-      { tileId: 'tile_den_bear_01', x: -1, y: 0, rotation: 0 },
-      { tileId: 'tile_den_bear_01', x: 1, y: 0, rotation: 0 },
-      { tileId: 'tile_den_bear_01', x: 0, y: 1, rotation: 0 },
-      { tileId: 'tile_den_bear_01', x: 0, y: -1, rotation: 0 },
-    ];
-    valid = fallbackCandidates.filter(
-      (c) => !state.placedTiles.some((pt) => pt.x === c.x && pt.y === c.y),
-    );
-    chosenTileId = 'tile_den_bear_01';
-  }
-
-  state.pendingPrompt = {
-    type: 'SETUP_PLACE_TILE',
-    playerId: pid,
-    tileId: chosenTileId,
-    validPlacements: valid,
-  };
-  addLog(state, `${getPlayer(state, pid).name} draws ${TILES[chosenTileId]?.name ?? chosenTileId} for starting setup.`, pid);
+  const tileId = choices[0]!;
+  state.pendingPrompt = { type: 'SETUP_PLACE_TILE', playerId: pid, tileId, choices,
+    validPlacements: setupPlacements(state, pid, tileId) };
 }
 
 function spawnCreatureOnDen(state: GameState, denRk: string, activateOnArrival = false) {
@@ -545,11 +501,11 @@ function beginStartOfYear(state: GameState) {
     const drawCount = 4 + handBonus;
     drawCards(state, p, drawCount);
     if (handBonus > 0) {
-      addLog(state, `${p.name} draws ${drawCount} cards (+${handBonus} from Longhouse/Menhir).`, p.id);
+      addLog(state, `${p.name} draws ${drawCount} cards (+${handBonus} from buildings).`, p.id);
     }
   }
 
-  // Reveal Development cards equal to number of players (Achievement cards in Final Year 10)
+  // The final market uses the achievements reserved at setup.
   state.marketCards = [];
   const sourceDeck = state.year >= state.config.maxYears ? state.achievementDeck : state.developmentDeck;
   for (let i = 0; i < state.players.length; i++) {
@@ -713,6 +669,23 @@ function collectHarvest(state: GameState, raid?: { ownerId: string; resource: ke
     );
   }
 
+  // Interactive matches pause for trades. Quick-start simulations skip them.
+  state.winterQueue = state.config.interactiveSetup ? getOrderedPlayersFromFirst(state).map(p => p.id) : [];
+  offerTrade(state);
+}
+
+function offerTrade(state: GameState) {
+  while (state.winterQueue.length) {
+    const playerId = state.winterQueue[0]!;
+    const p = getPlayer(state, playerId);
+    if (p.resources.food + p.resources.wood + p.resources.lore >= 3) {
+      state.currentPlayerId = playerId;
+      state.pendingPrompt = { type: 'TRADE', playerId };
+      return;
+    }
+    state.winterQueue.shift();
+  }
+  state.pendingPrompt = null;
   beginWinter(state);
 }
 
@@ -757,6 +730,23 @@ function beginWinter(state: GameState) {
 
     if (shortfall > 0) {
       // Pay as much as possible, then take Unrest card(s) onto top of draw pile
+      if (state.players.reduce((sum, pl) => sum + pl.unrestCount, 0) >= 10) {
+        if (row) {
+          row.tookUnrest = false;
+          row.exhaustedUnrest = true;
+        }
+        p.fame -= 5;
+        if (!p.drawPile.length && p.discardPile.length) {
+          const deck = shuffle(p.discardPile, state.rngState);
+          state.rngState = deck.nextState;
+          p.drawPile = deck.items;
+          p.discardPile = [];
+        }
+        const discarded = p.drawPile.shift();
+        if (discarded) p.discardPile.push(discarded);
+        addLog(state, `${p.name} lost 5 Fame because the Unrest supply ran out.`, p.id);
+        continue;
+      }
       p.drawPile.unshift('unrest');
       p.unrestCount += 1;
       addLog(
@@ -931,6 +921,8 @@ function beginEndOfYear(state: GameState) {
     state.firstPlayerId = state.firstToPassId;
   }
 
+  if (checkVictory(state)) return;
+
   // Safety net: any player with 0 units gets 3 units on a neutral territory
   state.respawnQueue = state.players
     .filter((p) => getPlayerUnitsOnMap(state, p.id) === 0 && p.reserveUnits > 0)
@@ -943,19 +935,23 @@ function continueRespawnQueue(state: GameState) {
   while (state.respawnQueue.length > 0) {
     const pid = state.respawnQueue.shift()!;
     const neutralIds = Object.values(state.territories)
-      .filter((t) => !t.ownerId && !t.creatureId)
+      .filter((t) => !t.ownerId && !hostileCreatures(state, t.id).length)
       .map((t) => t.id);
     if (neutralIds.length === 0) {
-      const anyIds = Object.values(state.territories).map((t) => t.id);
-      if (anyIds[0]) {
-        const pl = getPlayer(state, pid);
-        const amount = Math.min(3, pl.reserveUnits);
-        const rk = state.territories[anyIds[0]]!.memberRegions[0]!;
-        addUnitsToRegion(state, rk, pid, amount);
-        pl.reserveUnits -= amount;
-        refreshBoard(state);
-        addLog(state, `${pl.name} had 0 units and received ${amount} consolation units.`, pid);
+      // Open a legal frontier instead of placing opposing armies together.
+      const idx = state.tileDeck.findIndex(id => setupPlacements(state, pid, id).length > 0);
+      if (idx < 0) {
+        addLog(state, 'No safe site remains. Reinforcements stay in reserve.', pid);
+        continue;
       }
+      const tileId = state.tileDeck.splice(idx, 1)[0]!;
+      const placement = setupPlacements(state, pid, tileId)[0]!;
+      state.placedTiles.push(placement);
+      refreshBoard(state);
+      for (const r of TILES[tileId]!.regions) {
+        if (r.den) spawnCreatureOnDen(state, regionKey(tileId, state.placedTiles.length - 1, r.id));
+      }
+      state.respawnQueue.unshift(pid);
       continue;
     }
     state.pendingPrompt = {
@@ -968,7 +964,8 @@ function continueRespawnQueue(state: GameState) {
     return;
   }
 
-  checkVictoryOrAdvanceYear(state);
+  state.year++;
+  beginStartOfYear(state);
 }
 
 export function computeFinalFame(state: GameState, player: PlayerState): number {
@@ -999,7 +996,7 @@ export function computeFinalFame(state: GameState, player: PlayerState): number 
   return player.fame + cardFame + resourceFame;
 }
 
-function checkVictoryOrAdvanceYear(state: GameState) {
+function checkVictory(state: GameState) {
   // The 10-year variant disables domination; it can only end on final Fame.
   const domWinners = state.config.maxYears === 10 ? [] : state.players.filter((p) => {
     const closedWithLarge = Object.values(state.territories).filter((t) => {
@@ -1020,7 +1017,7 @@ function checkVictoryOrAdvanceYear(state: GameState) {
       state,
       `Domination Victory! ${domWinners.map((p) => p.name).join(' & ')} control 3 closed territories with Large Buildings!`,
     );
-    return;
+    return true;
   }
 
   // Final-year Fame and its three official tie-breakers.
@@ -1061,12 +1058,10 @@ function checkVictoryOrAdvanceYear(state: GameState) {
       state,
       `Year ${state.config.maxYears} complete! Final standings: ${scored.map((s) => `${s.player.name}: ${s.fame}★ (${s.territoriesControlled}t/${s.unitsOnMap}u/${s.buildingsOwned}b)`).join(', ')}.`,
     );
-    return;
+    return true;
   }
 
-  // 3. Advance to next Year
-  state.year += 1;
-  beginStartOfYear(state);
+  return false;
 }
 
 function getBuildOptions(state: GameState, playerId: string) {
@@ -1083,10 +1078,9 @@ function getBuildOptions(state: GameState, playerId: string) {
     for (const slot of t.slots) {
       if (slot.buildingId) continue;
       const eligible = BUILDING_LIST.filter((b) => {
-        if (player.resources.wood < b.woodCost) return false;
+        if (player.resources.wood < b.woodCost || state.buildings.some(existing => existing.territoryId === t.id && existing.defId === b.id)) return false;
         if (slot.type === 'large') return b.size === 'large';
-        // Official rulebook: Carved Stone (triangle) slots allow Carved Stone buildings ONLY!
-        if (slot.type === 'small-stone') return b.size === 'small' && Boolean(b.requiresStone);
+        if (slot.type === 'small-stone') return b.size === 'small';
         return b.size === 'small' && !b.requiresStone;
       }).map((b) => b.id);
       if (eligible.length > 0) {
@@ -1431,7 +1425,7 @@ function advanceBattleAfterAttackerChoice(state: GameState) {
 function transferBuildingsOwnership(state: GameState, territoryId: string, newOwnerId: string | null) {
   for (const b of state.buildings) {
     if (b.territoryId === territoryId) {
-      if (newOwnerId) b.ownerId = newOwnerId;
+      b.ownerId = newOwnerId;
     }
   }
 }
@@ -1462,9 +1456,12 @@ function resolveBattleOutcome(state: GameState) {
   b.stage = 'casualties';
 
   const att = getPlayer(state, b.attackerId);
-  const attSkulls = b.attackerDieChoice?.skulls ?? 0;
+  const attSkulls = b.defenderId === 'creature' ? 0 : b.attackerDieChoice?.skulls ?? 0;
   const attAxes = b.attackerDieChoice?.axes ?? 0;
-  const defSkulls = b.defenderDieChoice?.skulls ?? 0;
+  const towers = state.buildings.reduce((n, building) =>
+    building.territoryId === b.territoryId && building.ownerId === b.defenderId
+      ? n + (BUILDINGS[building.defId]?.defenseSkulls ?? 0) : n, 0);
+  const defSkulls = (b.defenderDieChoice?.skulls ?? 0) + towers;
   const defAxes = b.defenderDieChoice?.axes ?? 0;
 
   // Apply skull casualties FIRST (official IRL Northgard rules!)
@@ -1609,12 +1606,10 @@ function executeRetreat(
   fromId: string,
   playerId: string,
   toId: string,
+  count = Infinity,
 ) {
-  const fromT = state.territories[fromId]!;
   const toT = state.territories[toId]!;
-  const units = fromT.units[playerId] ?? 0;
-  const chiefs = fromT.warchief[playerId] ?? 0;
-  removeUnitsDetailed(state, fromId, playerId, units + chiefs);
+  const { units, warchief: chiefs } = removeUnitsDetailed(state, fromId, playerId, count);
   const destRk = toT.memberRegions[0]!;
   if (units > 0) addUnitsToRegion(state, destRk, playerId, units, false);
   if (chiefs > 0) addUnitsToRegion(state, destRk, playerId, chiefs, true);
@@ -1655,6 +1650,28 @@ export function dispatchCommand(currentState: GameState, command: GameCommand): 
     }
 
     switch (prompt.type) {
+      case 'TRADE': {
+        if (command.type === 'SKIP_ACTION') state.winterQueue.shift();
+        else {
+          if (command.type !== 'TRADE' || !Array.isArray(command.give) || command.give.length !== 3 ||
+              ![...command.give, command.receive].every(k => ['food','wood','lore'].includes(k))) throw new Error('Invalid trade.');
+          const p = getPlayer(state, command.playerId);
+          for (const k of command.give) {
+            if (p.resources[k] < 1) throw new Error('Insufficient resources.');
+            p.resources[k]--;
+          }
+          p.resources[command.receive]++;
+          const row = state.lastYearSummary?.players.find(r => r.playerId === p.id);
+          if (row) {
+            row.afterHarvestFood = p.resources.food;
+            row.afterHarvestWood = p.resources.wood;
+            row.afterHarvestLore = p.resources.lore;
+          }
+          addLog(state, `${p.name} traded three resources for one ${command.receive}.`, p.id);
+        }
+        offerTrade(state);
+        return state;
+      }
       case 'RAID': {
         state.pendingPrompt = null;
         if (command.type === 'SKIP_ACTION') collectHarvest(state);
@@ -1683,6 +1700,12 @@ export function dispatchCommand(currentState: GameState, command: GameCommand): 
         return state;
       }
       case 'SETUP_PLACE_TILE': {
+        if (command.type === 'SELECT_TILE') {
+          if (!prompt.choices.includes(command.tileId)) throw new Error('Tile not offered.');
+          prompt.tileId = command.tileId;
+          prompt.validPlacements = setupPlacements(state, command.playerId, command.tileId);
+          return state;
+        }
         if (command.type !== 'SETUP_PLACE_TILE') throw new Error('Expected SETUP_PLACE_TILE command.');
         const isLegal = prompt.validPlacements.some(
           (vp) =>
@@ -1692,6 +1715,8 @@ export function dispatchCommand(currentState: GameState, command: GameCommand): 
             vp.rotation === command.placement.rotation,
         );
         if (!isLegal) throw new Error('Illegal starting tile placement.');
+        const hand = state.setupHands[command.playerId]!;
+        hand.splice(hand.indexOf(prompt.tileId), 1);
 
         const placedIdx = state.placedTiles.length;
         const placement: PlacedTile = command.placement;
@@ -1724,29 +1749,15 @@ export function dispatchCommand(currentState: GameState, command: GameCommand): 
         const emptyOnNewTile = [...tileTerritories].filter((tid) => {
           const t = state.territories[tid];
           if (!t) return false;
-          const occupied = Object.values(t.units).some((n) => n > 0);
+          const occupied = Boolean(t.ownerId);
           return !occupied;
         });
-        // Check all empty territories anywhere, or fallback to neutral/non-enemy territories
-        const emptyAnywhere = Object.values(state.territories)
-          .filter((t) => !Object.values(t.units).some((n) => n > 0) && !t.creatureId)
-          .map((t) => t.id);
-        const anySafe =
-          emptyOnNewTile.length > 0
-            ? emptyOnNewTile
-            : emptyAnywhere.length > 0
-              ? emptyAnywhere
-              : [...tileTerritories];
-
-        if (anySafe.length === 0) {
-          promptNextSetupPlayer(state);
-          return state;
-        }
+        if (!emptyOnNewTile.length) throw new Error('No empty territory on this tile.');
         state.pendingPrompt = {
           type: 'SETUP_PLACE_UNITS',
           playerId: command.playerId,
           amount: CLANS[getPlayer(state, command.playerId).clanId].startingUnits,
-          validTerritoryIds: anySafe,
+          validTerritoryIds: emptyOnNewTile,
         };
         return state;
       }
@@ -1759,11 +1770,12 @@ export function dispatchCommand(currentState: GameState, command: GameCommand): 
         const pl = getPlayer(state, command.playerId);
         const t = state.territories[command.territoryId]!;
         addUnitsToRegion(state, t.memberRegions[0]!, pl.id, prompt.amount);
-        if (CLANS[pl.clanId].hasWarchief && getPlayerWarchiefCount(state, pl.id) === 0) {
+        if (command.deployChief !== false && CLANS[pl.clanId].hasWarchief && getPlayerWarchiefCount(state, pl.id) === 0) {
           addUnitsToRegion(state, t.memberRegions[0]!, pl.id, 1, true);
           addLog(state, `${pl.name} deployed Kaija, the Armored Bear!`, pl.id);
         }
         refreshBoard(state);
+        if (!state.setupQueue.includes(pl.id)) pl.reserveUnits -= prompt.amount;
         addLog(state, `${pl.name} deployed ${prompt.amount} starting warriors in ${t.name}.`, pl.id);
         state.pendingPrompt = null;
         promptNextSetupPlayer(state);
@@ -1823,26 +1835,26 @@ export function dispatchCommand(currentState: GameState, command: GameCommand): 
         }
         const player = getPlayer(state, command.playerId);
         const t = state.territories[command.territoryId]!;
-        const hasCamp = state.buildings.some(
-          (b) => b.territoryId === t.id && b.ownerId === player.id && BUILDINGS[b.defId]?.recruitBonus,
-        );
-        const bonus = hasCamp ? 1 : 0;
+        const camps = state.buildings.filter(b => b.territoryId === t.id && b.ownerId === player.id &&
+          BUILDINGS[b.defId]?.recruitBonus && !prompt.usedCamps?.includes(b.id));
+        const bonus = camps.length;
         const actual = Math.min(player.reserveUnits, 1 + bonus);
         addUnitsToRegion(state, t.memberRegions[0]!, player.id, actual);
-        if (CLANS[player.clanId].hasWarchief && getPlayerWarchiefCount(state, player.id) === 0) {
+        if (command.deployChief !== false && CLANS[player.clanId].hasWarchief && getPlayerWarchiefCount(state, player.id) === 0) {
           addUnitsToRegion(state, t.memberRegions[0]!, player.id, 1, true);
           addLog(state, `${player.name} rallied Kaija back to the battlefield!`, player.id);
         }
         player.reserveUnits -= actual;
         refreshBoard(state);
-        addLog(state, `${player.name} recruited ${actual} unit(s)${hasCamp ? ' (Training Camp bonus)' : ''}.`, player.id);
+        addLog(state, `${player.name} recruited ${actual} unit(s)${bonus ? ' (Training Camp bonus)' : ''}.`, player.id);
 
         const left = prompt.amount - 1;
         if (left > 0 && player.reserveUnits > 0) {
           state.pendingPrompt = {
             ...prompt,
             amount: left,
-            validTerritoryIds: getPlayerOccupiedTerritoryIds(state, player.id).filter(id => !hasBear(state,id)),
+            usedCamps: [...(prompt.usedCamps ?? []), ...camps.map(b => b.id)],
+            validTerritoryIds: prompt.validTerritoryIds,
           };
           return state;
         }
@@ -1862,14 +1874,23 @@ export function dispatchCommand(currentState: GameState, command: GameCommand): 
           (p) => p.fromId === command.fromId && p.toId === command.toId,
         );
         if (!pair) throw new Error('Invalid move pair.');
-        const count = Math.max(1, Math.min(pair.maxUnits, command.count));
+        if (!Number.isInteger(command.count) || command.count < 1) throw new Error('Invalid army size.');
+        const count = Math.min(pair.maxUnits, command.count);
         const fromT = state.territories[command.fromId]!;
         const toT = state.territories[command.toId]!;
         const targetRk =
           pair.destinationRegionKey && toT.memberRegions.includes(pair.destinationRegionKey)
             ? pair.destinationRegionKey
             : toT.memberRegions[0]!;
-        const { units: movedUnits, warchief: movedChiefs } = removeUnitsDetailed(state, fromT.id, command.playerId, count);
+        const chief = command.includeChief && (fromT.warchief[command.playerId] ?? 0) > 0 ? 1 : 0;
+        if (chief && toT.ownerId && toT.ownerId !== command.playerId) throw new Error('Kaija cannot invade.');
+        if (chief) {
+          const key = fromT.memberRegions.find(k => state.regionWarchief[k]?.[command.playerId])!;
+          delete state.regionWarchief[key]![command.playerId];
+        }
+        const removed = removeUnitsDetailed(state, fromT.id, command.playerId, count - chief);
+        const movedUnits = removed.units;
+        const movedChiefs = removed.warchief + chief;
         const moved = movedUnits + movedChiefs;
         if (movedUnits > 0) addUnitsToRegion(state, targetRk, command.playerId, movedUnits, false);
         if (movedChiefs > 0) addUnitsToRegion(state, targetRk, command.playerId, movedChiefs, true);
@@ -1939,7 +1960,7 @@ export function dispatchCommand(currentState: GameState, command: GameCommand): 
         }
         refreshBoard(state);
         // Immediate feedback + bonus draw if building increases hand size (Longhouse / Menhir)!
-        if (bdef.handSizeBonus) {
+        if (bdef.handSizeBonus && bdef.id !== 'forge') {
           drawCards(state, player, bdef.handSizeBonus);
           addLog(
             state,
@@ -1957,6 +1978,7 @@ export function dispatchCommand(currentState: GameState, command: GameCommand): 
 
       case 'COMBAT_FOOD': {
         if (command.type !== 'COMBAT_FOOD') throw new Error('Expected COMBAT_FOOD command.');
+        if (!Number.isInteger(command.food) || (command.units !== undefined && !Number.isInteger(command.units))) throw new Error('Invalid combat commitment.');
         const b = state.activeBattle!;
         const pl = getPlayer(state, command.playerId);
         if (prompt.role === 'attacker' && b.attackerReinforcementFromId) {
@@ -2042,7 +2064,11 @@ export function dispatchCommand(currentState: GameState, command: GameCommand): 
           throw new Error('Illegal retreat territory.');
         }
         const b = state.activeBattle!;
-        executeRetreat(state, b.territoryId, command.playerId, command.territoryId);
+        const count = command.count ?? prompt.survivingUnits;
+        if (!Number.isInteger(count) || count < 1 || count > prompt.survivingUnits) throw new Error('Invalid retreat count.');
+        executeRetreat(state, b.territoryId, command.playerId, command.territoryId, count);
+        prompt.survivingUnits -= count;
+        if (prompt.survivingUnits) return state;
         b.stage = 'resolved';
         state.pendingPrompt = null;
         finishBattle(state);
@@ -2082,7 +2108,7 @@ export function dispatchCommand(currentState: GameState, command: GameCommand): 
         const pl = getPlayer(state, command.playerId);
         const t = state.territories[command.territoryId]!;
         addUnitsToRegion(state, t.memberRegions[0]!, pl.id, prompt.amount);
-        if (CLANS[pl.clanId].hasWarchief && getPlayerWarchiefCount(state, pl.id) === 0) {
+        if (command.deployChief !== false && CLANS[pl.clanId].hasWarchief && getPlayerWarchiefCount(state, pl.id) === 0) {
           addUnitsToRegion(state, t.memberRegions[0]!, pl.id, 1, true);
           addLog(state, `${pl.name} deployed Kaija, the Armored Bear!`, pl.id);
         }
@@ -2139,69 +2165,35 @@ export function dispatchCommand(currentState: GameState, command: GameCommand): 
   const player = getPlayer(state, command.playerId);
   if (player.passed) throw new Error('Player already passed this Year.');
 
-  // Authentic IRL Northgard Stone (Lore) deck-management actions: free on your turn!
-  if (command.type === 'STONE_REPLACE') {
-    if (player.resources.lore < 1) throw new Error('Need 1 Stone to replace a card.');
-    if (command.cardIndex < 0 || command.cardIndex >= player.hand.length) {
-      throw new Error('Invalid card index.');
+  if (command.type === 'REST_CARD' || command.type === 'STONE_REPLACE' ||
+      command.type === 'STONE_CULL' || command.type === 'STONE_UPGRADE') {
+    const index = command.cardIndex;
+    const card = player.hand[index];
+    if (!Number.isInteger(index) || !card) throw new Error('Invalid card index.');
+    const cost = { REST_CARD: 0, STONE_REPLACE: 1, STONE_CULL: 2, STONE_UPGRADE: 3 }[command.type];
+    if (player.resources.lore < cost) throw new Error('Not enough Stone.');
+    const remove = command.type === 'STONE_CULL' || (command.type === 'STONE_UPGRADE' && command.remove);
+    if (remove && card === 'unrest') throw new Error('Unrest cannot be removed.');
+    player.hand.splice(index, 1);
+    if (!remove) player.activeCards.push(card);
+    player.resources.lore -= cost;
+    if (command.type === 'STONE_UPGRADE') {
+      const upgrades = player.clanUpgradesLeft ?? [];
+      const pos = upgrades.indexOf(command.cardId);
+      if (pos < 0) throw new Error('Unavailable upgrade.');
+      player.hand.push(upgrades.splice(pos, 1)[0]!);
+    } else if (cost) {
+      if (player.drawPile.length + player.discardPile.length < cost) throw new Error('Too few cards to draw.');
+      drawCards(state, player, cost);
     }
-    const [discarded] = player.hand.splice(command.cardIndex, 1);
-    player.discardPile.push(discarded!);
-    player.resources.lore -= 1;
-    drawCards(state, player, 1);
-    addLog(state, `${player.name} spent 1 Stone to replace ${CARDS[discarded!]?.name ?? discarded}.`, player.id);
-    return state;
-  }
-
-  if (command.type === 'STONE_CULL') {
-    if (player.resources.lore < 2) throw new Error('Need 2 Stone to cull a card.');
-    if (command.cardIndex < 0 || command.cardIndex >= player.hand.length) {
-      throw new Error('Invalid card index.');
-    }
-    // Official IRL rulebook: Unrest cards CANNOT be culled!
-    if (player.hand[command.cardIndex] === 'unrest') {
-      throw new Error('Unrest cards cannot be removed from your deck.');
-    }
-    const [culled] = player.hand.splice(command.cardIndex, 1);
-    player.resources.lore -= 2;
-    drawCards(state, player, 2);
-    addLog(state, `${player.name} spent 2 Stone to permanently cull ${CARDS[culled!]?.name ?? culled}.`, player.id);
-    return state;
-  }
-
-  if (command.type === 'STONE_UPGRADE') {
-    if (player.resources.lore < 3) throw new Error('Need 3 Stone to unlock an upgrade card.');
-    const upgrades = player.clanUpgradesLeft ?? [];
-    if (upgrades.length > 0) {
-      const chosenId =
-        command.cardId && upgrades.includes(command.cardId) ? command.cardId : upgrades[0]!;
-      const idx = upgrades.indexOf(chosenId);
-      upgrades.splice(idx, 1);
-      player.clanUpgradesLeft = upgrades;
-      player.resources.lore -= 3;
-      player.hand.push(chosenId);
-      addLog(
-        state,
-        `${player.name} spent 3 Stone to unlock Clan Upgrade: ${CARDS[chosenId]?.name ?? chosenId}!`,
-        player.id,
-      );
-      return state;
-    }
-    const upgradeId = state.developmentDeck.shift();
-    if (!upgradeId) throw new Error('No upgrade cards left.');
-    player.resources.lore -= 3;
-    player.hand.push(upgradeId);
-    addLog(
-      state,
-      `${player.name} spent 3 Stone to invoke ${CARDS[upgradeId]?.name ?? upgradeId} directly into hand!`,
-      player.id,
-    );
+    addLog(state, `${player.name} ${remove ? 'removed' : 'set aside'} ${CARDS[card]?.name ?? card} for ${cost} Stone.`, player.id);
+    advanceTurnOrEndActions(state);
     return state;
   }
 
   if (command.type === 'PLAY_CARD') {
     if (player.hand[command.cardIndex] === 'unrest') throw new Error('Unrest cannot be played.');
-    if (command.cardIndex < 0 || command.cardIndex >= player.hand.length) {
+    if (!Number.isInteger(command.cardIndex) || command.cardIndex < 0 || command.cardIndex >= player.hand.length) {
       throw new Error('Invalid card index.');
     }
     const [cardId] = player.hand.splice(command.cardIndex, 1);
@@ -2220,7 +2212,8 @@ export function dispatchCommand(currentState: GameState, command: GameCommand): 
 
   if (command.type === 'PASS') {
     player.passed = true;
-    player.discardPile.push(...player.hand);
+    player.discardPile.push(...player.activeCards, ...player.hand);
+    player.activeCards = [];
     player.hand = [];
 
     if (!state.firstToPassId) {

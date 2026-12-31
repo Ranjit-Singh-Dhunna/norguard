@@ -67,10 +67,10 @@ export function GuideModal({ onClose }: GuideModalProps) {
             <div className="guide-section">
               <ol className="guide-steps">
                 <li><b>Start of Year:</b> Draw 4 cards (+1 per Longhouse or Menhir). Market displays Development cards (or Achievement cards in the final year).</li>
-                <li><b>Actions:</b> Take turns playing 1 card each (cards marked <b>⚡ Quick</b> let you play another card right away). You may also use Stone actions before playing or passing.</li>
+                <li><b>Actions:</b> Take turns playing 1 card each (cards marked <b>⚡ Quick</b> let you play another card right away). Rest or use a Stone action in place of playing a card.</li>
                 <li><b>Discard All and Pick:</b> When done (or out of cards), discard your hand and pick 1 card from the market onto the top of your draw pile. First to pass claims the First Player crown for next Year.</li>
                 <li><b>Creatures:</b> Move in arrival order before harvest. A Move action lets you challenge a creature even if you stay put.</li>
-                <li><b>Harvest:</b> Wolves block terrain yields and Fame. Buildings still produce. Closed territories also score Fame equal to their tile count!</li>
+                <li><b>Harvest:</b> Wolves block terrain yields and Fame. Buildings still produce. Closed territories spanning two tiles give 1 Fame, larger ones give 2. Trade any three resources for one before winter.</li>
                 <li><b>Winter:</b> Pay Food (and Wood for large armies) based on warriors on the map. Any shortfall gives <b>1 Unrest card (-5 Fame)</b>.</li>
               </ol>
               <div className="guide-box">
@@ -116,7 +116,7 @@ export function GuideModal({ onClose }: GuideModalProps) {
                   <h4>Building Slots</h4>
                   <ul>
                     <li><b>Square slot:</b> Small Buildings (<b>1</b> <WoodIcon size={11} />).</li>
-                    <li><b>Triangle slot:</b> Carved Stone buildings only (<b>Runestone</b>, <b>1</b> <WoodIcon size={11} />).</li>
+                    <li><b>Triangle slot:</b> Any small building, including (<b>Runestone</b>, <b>1</b> <WoodIcon size={11} />).</li>
                     <li><b>Octagon slot:</b> Large Buildings (<b>3</b> <WoodIcon size={11} />). Needed for Domination win.</li>
                   </ul>
                 </div>
@@ -147,9 +147,9 @@ export function GuideModal({ onClose }: GuideModalProps) {
                 <div className="guide-box">
                   <h4>Stone Actions (Top-Left)</h4>
                   <ul>
-                    <li><b>1 <StoneIcon size={11} /> Swap:</b> Discard 1 card from hand and draw 1 replacement.</li>
+                    <li><b>1 <StoneIcon size={11} /> Swap:</b> Set aside 1 card from hand and draw 1 replacement.</li>
                     <li><b>2 <StoneIcon size={11} /> Cull:</b> Permanently remove 1 non-Unrest card from your deck and draw 2.</li>
-                    <li><b>3 <StoneIcon size={11} /> +Card:</b> Pick 1 of your 2 exclusive Clan Upgrade cards directly into hand (or a Development card once both are claimed).</li>
+                    <li><b>3 <StoneIcon size={11} /> +Card:</b> Set aside or remove a card to take a remaining clan upgrade.</li>
                   </ul>
                 </div>
                 <div className="guide-box">
@@ -172,8 +172,8 @@ export function GuideModal({ onClose }: GuideModalProps) {
                 <ol className="guide-steps">
                   <li>Spend <b><FoodIcon size={12} /> Food</b> (up to your warrior count) for <b>+1 STR</b> each.</li>
                   <li>Both sides roll <b>1 custom Combat Die</b>: Blank (0), 1 Axe (+1), 2 Axes (+2), 3 Axes (+3), 1 Skull (-1 enemy unit), or Hybrid (choose 1 Axe or 1 Skull).</li>
-                  <li><b>Skulls resolve first</b> (against players only; Creatures ignore Skull casualties!).</li>
-                  <li>Add surviving warriors + Food + Axes + bonuses (Defense Tower, Fortress, Scorched Earth, Kaija worth two).</li>
+                  <li><b>Defense Towers add one skull each. Skulls resolve first</b> (against players only; Creatures ignore Skull casualties!).</li>
+                  <li>Add surviving warriors + Food + Axes + bonuses (Fortress, Scorched Earth, Kaija worth two).</li>
                   <li><b>Highest total wins. Ties go to the Defender.</b> Losing player retreats surviving units across either passable border unless fighting a sharing creature.</li>
                 </ol>
               </div>

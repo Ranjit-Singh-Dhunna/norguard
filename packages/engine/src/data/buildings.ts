@@ -36,8 +36,8 @@ export const BUILDINGS: Record<string, BuildingDef> = {
     name: 'Defense Tower',
     size: 'small',
     woodCost: 1,
-    combatDefenseBonus: 1,
-    summary: 'Defense: +1 Combat Strength when defending.',
+    defenseSkulls: 1,
+    summary: 'Inflicts one additional casualty while defending.',
   },
   runestone: {
     id: 'runestone',
@@ -78,9 +78,8 @@ export const BUILDINGS: Record<string, BuildingDef> = {
     name: 'Forge',
     size: 'large',
     woodCost: 3,
-    combatDefenseBonus: 1,
-    harvestResources: { wood: 1 },
-    summary: 'Large Building. +1 Defense & Harvest +1 Wood.',
+    handSizeBonus: 1,
+    summary: 'Draw one extra card at the start of each year.',
   },
   menhir: {
     id: 'menhir',

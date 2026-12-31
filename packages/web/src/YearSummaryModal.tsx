@@ -142,7 +142,9 @@ export function YearSummaryModal({
                 <div className="ys-line">
                   <span className="ys-label">Winter</span>
                   <div className="ys-values">
-                    {row.tookUnrest ? (
+                    {row.exhaustedUnrest ? (
+                      <span className="ys-val-danger">Unrest supply empty · −5 Fame</span>
+                    ) : row.tookUnrest ? (
                       <span className="ys-val-danger">
                         <SkullIcon size={13} color="#a61e29" /> Couldn&apos;t feed {row.unitsAtWinter} <SwordsIcon size={13} color="#a61e29" /> · Unrest (−5 <FameIcon size={12} />)
                       </span>
