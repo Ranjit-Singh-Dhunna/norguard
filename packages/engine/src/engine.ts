@@ -965,7 +965,12 @@ export function computeFinalFame(state: GameState, player: PlayerState): number 
     else if (cid === 'ach_high_king') cardFame += closedTerrs.length * 3;
     else cardFame += CARDS[cid]?.endGameFame ?? 0;
   }
-  return player.fame + cardFame;
+  // End-game resources score collectively: any three remaining Food, Wood,
+  // and/or Lore tokens are worth one Fame. They need not be the same type.
+  const resourceFame = Math.floor(
+    (player.resources.food + player.resources.wood + player.resources.lore) / 3,
+  );
+  return player.fame + cardFame + resourceFame;
 }
 
 function checkVictoryOrAdvanceYear(state: GameState) {

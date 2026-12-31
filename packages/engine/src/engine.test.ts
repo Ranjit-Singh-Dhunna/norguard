@@ -123,6 +123,31 @@ describe('Northgard: Uncharted Lands: Core Rules Engine', () => {
     expect(computeFinalFame(next, p1)).toBe(p1.fame - 5);
   });
 
+  it('scores one end-game Fame per any three leftover resources', () => {
+    const state = createGame(
+      [
+        { id: 'p1', name: 'Asta', clanId: 'stag' },
+        { id: 'p2', name: 'Bjorn', clanId: 'wolf' },
+      ],
+      43,
+    );
+    const player = state.players[0]!;
+    const baseResources = { ...player.resources };
+    const baseNonResourceFame =
+      computeFinalFame(state, player) -
+      Math.floor((baseResources.food + baseResources.wood + baseResources.lore) / 3);
+
+    // Mixed resource types count together, with each complete set of three scoring once.
+    player.resources = { food: 1, wood: 1, lore: 1 };
+    expect(computeFinalFame(state, player)).toBe(baseNonResourceFame + 1);
+    player.resources = { food: 2, wood: 2, lore: 2 };
+    expect(computeFinalFame(state, player)).toBe(baseNonResourceFame + 2);
+    player.resources = { food: 2, wood: 1, lore: 0 };
+    expect(computeFinalFame(state, player)).toBe(baseNonResourceFame + 1);
+
+    player.resources = baseResources;
+  });
+
   it('spawns a creature on the Bear Hollow Den and moves it during Creature Phase ignoring rough borders', () => {
     const state = createGame(
       [
