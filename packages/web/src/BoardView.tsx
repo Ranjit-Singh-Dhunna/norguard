@@ -615,11 +615,11 @@ export function BoardView({
     setZoom((z) => Math.max(0.45, Math.min(3.5, z * factor)));
   };
 
-  const handlePointerDown = (e: PointerEvent<SVGSVGElement>) => {
+  const handlePointerDown = (e: { clientX: number; clientY: number }) => {
     dragRef.current = { startX: e.clientX, startY: e.clientY, panX: pan.x, panY: pan.y, moved: false };
   };
 
-  const handlePointerMove = (e: PointerEvent<SVGSVGElement>) => {
+  const handlePointerMove = (e: { clientX: number; clientY: number }) => {
     if (!dragRef.current) return;
     const dx = e.clientX - dragRef.current.startX;
     const dy = e.clientY - dragRef.current.startY;
@@ -662,6 +662,14 @@ export function BoardView({
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
+          onTouchStart={event => {
+            if (!window.PointerEvent && event.touches[0]) handlePointerDown(event.touches[0]);
+          }}
+          onTouchMove={event => {
+            if (!window.PointerEvent && event.touches[0]) handlePointerMove(event.touches[0]);
+          }}
+          onTouchEnd={handlePointerUp}
+          onTouchCancel={handlePointerUp}
           onPointerLeave={clearHover}
         >
           <defs>

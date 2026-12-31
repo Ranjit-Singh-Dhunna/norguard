@@ -31,6 +31,7 @@ import { soundManager } from './audio/soundManager';
 import { useGameAudio } from './audio/useGameAudio';
 import { getSocialProvider, type AuthFeedback, type SocialSnapshot } from './social';
 
+const legacyClient = import.meta.env.VITE_LEGACY_CLIENT === 'true';
 const ModelViewer3D = lazy(() => import('./ModelViewer3D'));
 
 interface OnlineLobby {
@@ -83,8 +84,8 @@ function getInitialServerUrl(): string {
     const saved = window.localStorage.getItem('norguard_server_url');
     if (saved && saved.trim()) return normalizeWsUrl(saved);
     const host = window.location.hostname;
-    if (host === 'localhost' || host === '127.0.0.1') {
-      return 'ws://localhost:4000';
+    if (host === 'localhost' || host === '127.0.0.1' || (legacyClient && window.location.protocol === 'http:')) {
+      return `ws://${host}:4000`;
     }
   }
   return '';
@@ -191,7 +192,7 @@ export function App() {
   const [exploreRotation, setExploreRotation] = useState<Rotation>(0);
   const [combatFood, setCombatFood] = useState(0);
   const [combatUnits, setCombatUnits] = useState(1);
-  const [boardMode, setBoardMode] = useState<'3d' | '2d'>('3d');
+  const [boardMode, setBoardMode] = useState<'3d' | '2d'>(() => legacyClient || new URLSearchParams(window.location.search).get('board') === '2d' ? '2d' : '3d');
   const [showModels, setShowModels] = useState(false);
   const [showGuide, setShowGuide] = useState(false);
   const [draftMinimized, setDraftMinimized] = useState(false);
@@ -637,7 +638,7 @@ export function App() {
   if (!view) {
     return (
       <div className="lobby-screen pure-nordic">
-        <LandingBackdrop3D />
+        {!legacyClient && <LandingBackdrop3D />}
         {showGuide && <GuideModal onClose={() => setShowGuide(false)} />}
         {showFriends && (
           <FriendsDrawer
@@ -909,13 +910,13 @@ export function App() {
           />
         ) : (
           <div style={{ position: 'relative', width: '100%', height: '100%' }}>
-            <button
+            {!legacyClient && <button
               className="primary"
               style={{ position: 'absolute', top: 10, right: 12, zIndex: 20 }}
               onClick={() => setBoardMode('3d')}
             >
               Switch to 3D Diorama
-            </button>
+            </button>}
             <BoardView
               state={view}
               sourceTerritoryIds={visibleSourceIds}

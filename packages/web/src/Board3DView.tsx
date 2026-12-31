@@ -981,6 +981,8 @@ export function Board3DView({
   onSwitchTo2D,
 }: Board3DViewProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
+  const switchTo2DRef = useRef(onSwitchTo2D);
+  switchTo2DRef.current = onSwitchTo2D;
   const sceneObjectsRef = useRef<THREE.Group | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
@@ -1157,7 +1159,13 @@ export function Board3DView({
     cameraRef.current = camera;
 
     const dpr = Math.min(window.devicePixelRatio || 1, 1.25);
-    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    } catch {
+      switchTo2DRef.current();
+      return;
+    }
     renderer.setPixelRatio(dpr);
     renderer.setSize(host.clientWidth || 800, host.clientHeight || 600);
     renderer.shadowMap.enabled = true;

@@ -40,6 +40,8 @@ jobs:
           npm run build --workspace=@norguard/shared
           npm run build --workspace=@norguard/engine
           npm run build --workspace=@norguard/web
+          VITE_BASE_PATH="${VITE_BASE_PATH}legacy/" npm run build:legacy --workspace=@norguard/web
+          mv packages/web/dist-legacy packages/web/dist/legacy
 
       - name: Configure Pages
         uses: actions/configure-pages@v5
