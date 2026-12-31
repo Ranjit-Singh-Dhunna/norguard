@@ -175,6 +175,7 @@ export function App() {
     }
   }, [socialSnap]);
 
+  const [matchYears, setMatchYears] = useState<7 | 10>(7);
   const [onlineLobby, setOnlineLobby] = useState<OnlineLobby | null>(null);
   const [onlineView, setOnlineView] = useState<ProjectedGameState | null>(null);
   const [onlinePlayerId, setOnlinePlayerId] = useState<string | null>(null);
@@ -326,6 +327,11 @@ export function App() {
       showError('Wait for your turn: view only while another player acts.');
       return;
     }
+    const socket = wsRef.current;
+    if (!socket || socket.readyState !== WebSocket.OPEN) {
+      showError('Connection lost. Reconnect to resume your turn.');
+      return;
+    }
     const { playerId: _ignored, ...rest } = cmd;
     // Tactile immediate tabletop audio feedback for player actions
     soundManager.unlock();
@@ -335,7 +341,7 @@ export function App() {
     else if (cmd.type === 'DRAFT_CARD') soundManager.play('card_pick');
     else if (cmd.type === 'STONE_REPLACE' || cmd.type === 'STONE_CULL' || cmd.type === 'STONE_UPGRADE') soundManager.play('stone');
     else if (cmd.type === 'PASS' || cmd.type === 'COMBAT_FOOD' || cmd.type === 'SKIP_ACTION') soundManager.play('click');
-    wsRef.current?.send(JSON.stringify({ type: 'COMMAND', command: rest }));
+    socket.send(JSON.stringify({ type: 'COMMAND', command: rest }));
   };
 
   const connectAndSend = (payload: unknown) => {
@@ -384,6 +390,7 @@ export function App() {
       ws.send(JSON.stringify(payload));
     };
     ws.onmessage = (ev) => {
+      if (wsRef.current !== ws) return;
       const msg = JSON.parse(String(ev.data));
       if (msg.type === 'JOINED') {
         setOnlinePlayerId(msg.playerId);
@@ -426,10 +433,24 @@ export function App() {
       }
     };
     ws.onerror = () => {
+      if (wsRef.current !== ws) return;
       setConnStatus('idle');
       showError('Could not connect to multiplayer server. If on Render free tier, wait ~30s and retry.');
     };
   };
+
+  const reconnectNotice = onlineLobby && connStatus !== 'connected' ? (
+    <div role="status" style={{ position: 'fixed', top: 12, left: '50%', transform: 'translateX(-50%)', zIndex: 3000 }}>
+      <button disabled={connStatus === 'connecting'} onClick={() => connectAndSend({
+        type: 'JOIN_ROOM',
+        code: onlineLobby.code,
+        name: onlineName.trim() || 'New Viking',
+        token: sessionStorage.getItem(`norguard_token_${onlineLobby.code}`) ?? undefined,
+      })}>
+        {connStatus === 'connecting' ? 'Reconnecting…' : 'Connection lost · Reconnect'}
+      </button>
+    </div>
+  ) : null;
 
   const highlightSlotRegionKeys = useMemo(() => {
     const set = new Set<string>();
@@ -545,32 +566,35 @@ export function App() {
     const curPl = curIdx >= 0 ? draftPlayers[curIdx]! : draftPlayers[0]!;
     const nextPl = curIdx >= 0 && curIdx + 1 < draftPlayers.length ? draftPlayers[curIdx + 1]! : null;
     return (
-      <ClanDraft
-        playerNames={draftPlayers.map((p) => p.name)}
-        onComplete={() => {}}
-        onCancel={() => {
-          setOnlineLobby(null);
-          setOnlinePlayerId(null);
-        }}
-        online={{
-          totalCards: onlineLobby.draft.totalCards,
-          picks: onlineLobby.draft.picks,
-          currentPlayerId: onlineLobby.draft.currentPlayerId,
-          youId: onlinePlayerId,
-          currentPlayerName: curPl.name,
-          nextPlayerName: nextPl?.name ?? null,
-          onPick: (deckIndex) => {
-            soundManager.unlock();
-            soundManager.play('clan_pick');
-            wsRef.current?.send(JSON.stringify({ type: 'PICK_CLAN', deckIndex }));
-          },
-          onNext: () => {
-            soundManager.unlock();
-            soundManager.play('click');
-            wsRef.current?.send(JSON.stringify({ type: 'DRAFT_DONE' }));
-          },
-        }}
-      />
+      <>
+        {reconnectNotice}
+        <ClanDraft
+          playerNames={draftPlayers.map((p) => p.name)}
+          onComplete={() => {}}
+          onCancel={() => {
+            setOnlineLobby(null);
+            setOnlinePlayerId(null);
+          }}
+          online={{
+            totalCards: onlineLobby.draft.totalCards,
+            picks: onlineLobby.draft.picks,
+            currentPlayerId: onlineLobby.draft.currentPlayerId,
+            youId: onlinePlayerId,
+            currentPlayerName: curPl.name,
+            nextPlayerName: nextPl?.name ?? null,
+            onPick: (deckIndex) => {
+              soundManager.unlock();
+              soundManager.play('clan_pick');
+              wsRef.current?.send(JSON.stringify({ type: 'PICK_CLAN', deckIndex }));
+            },
+            onNext: () => {
+              soundManager.unlock();
+              soundManager.play('click');
+              wsRef.current?.send(JSON.stringify({ type: 'DRAFT_DONE' }));
+            },
+          }}
+        />
+      </>
     );
   }
 
@@ -697,6 +721,7 @@ export function App() {
               </div>
             )}
 
+            {reconnectNotice}
             {!onlineLobby ? (
               <>
                 <input
@@ -759,14 +784,23 @@ export function App() {
                   </div>
                 ))}
                 {onlinePlayerId === onlineLobby.hostId && (
+                  <>
+                  <label>
+                    Match length{' '}
+                    <select value={matchYears} onChange={event => setMatchYears(event.target.value === '10' ? 10 : 7)}>
+                      <option value={7}>7 years</option>
+                      <option value={10}>10 years</option>
+                    </select>
+                  </label>
                   <button
                     className="primary start-cta"
                     style={{ marginTop: 10, width: '100%' }}
                     disabled={onlineLobby.players.length < 2}
-                    onClick={() => wsRef.current?.send(JSON.stringify({ type: 'START_GAME' }))}
+                    onClick={() => wsRef.current?.send(JSON.stringify({ type: 'START_GAME', maxYears: matchYears }))}
                   >
                     Begin Match
                   </button>
+                  </>
                 )}
               </div>
             )}
@@ -849,6 +883,7 @@ export function App() {
       )}
 
       {/* Full-viewport live 3D world canvas (fills 100vw x 100vh with zero frame!) */}
+      {reconnectNotice}
       <div className="world-canvas-layer">
         {boardMode === '3d' ? (
           <Board3DView
@@ -987,14 +1022,23 @@ export function App() {
               Discard All and Pick
             </button>
 
+            {!!view.upcomingAchievements?.length && (
+              <details>
+                <summary>Final-year achievements</summary>
+                <ul>
+                  {view.upcomingAchievements.map((id, index) => (
+                    <li key={`${id}-${index}`}><b>{CARDS[id]?.name ?? id}</b> {CARDS[id]?.summary}</li>
+                  ))}
+                </ul>
+              </details>
+            )}
             {view.scorchedTerritoryId && <div>Scorched Earth · {view.territories[view.scorchedTerritoryId]?.name}</div>}
             {prompt &&
               prompt.type !== 'COMBAT_FOOD' &&
               prompt.type !== 'CHOOSE_DIE_FACE' &&
               prompt.type !== 'CHOOSE_RETREAT' &&
               prompt.type !== 'BATTLE_RESULT' &&
-              prompt.type !== 'DRAFT_DEVELOPMENT' &&
-              !(prompt.type === 'CHOOSE_BUILD' && !selectedBuildRegionKey) && (
+              prompt.type !== 'DRAFT_DEVELOPMENT' && (
               <div className="action-merged-section">
                 <div className="action-merged-title">
                   Action: {view.players.find((p) => p.id === prompt.playerId)?.name}
@@ -1058,7 +1102,7 @@ export function App() {
                     <div style={{ fontSize: 12 }}>
                       {prompt.type === 'SETUP_PLACE_TILE'
                         ? 'place your starting tile'
-                        : 'Choose where and how to place'}
+                        : prompt.respawn ? 'Place a frontier tile for reinforcements' : 'Choose where and how to place'}
                     </div>
                     {prompt.type === 'SETUP_PLACE_TILE' && (prompt.choices ?? [prompt.tileId]).map(tileId => (
                       <button key={tileId} disabled={!isMyPrompt || tileId === prompt.tileId}
@@ -1159,11 +1203,21 @@ export function App() {
                   );
                 })()}
 
-                {prompt.type === 'CHOOSE_BUILD' && (() => {
+                {prompt.type === 'CHOOSE_BUILD' && isMyPrompt && (() => {
                   const chosenOpt = selectedBuildRegionKey
                     ? prompt.validOptions.find((o) => o.regionKey === selectedBuildRegionKey)
                     : null;
-                  if (!chosenOpt) return null;
+                  if (!chosenOpt) return (
+                    <>
+                      <b>Choose a building slot</b>
+                      {prompt.validOptions.map((option, index) => (
+                        <button key={option.regionKey} onClick={() => setSelectedBuildRegionKey(option.regionKey)}>
+                          {view.territories[option.territoryId]?.name ?? 'Territory'} · Slot {index + 1}
+                        </button>
+                      ))}
+                      <button onClick={() => sendCommand({ type: 'SKIP_ACTION' })}>Skip Build</button>
+                    </>
+                  );
                   return (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>

@@ -931,6 +931,17 @@ function beginEndOfYear(state: GameState) {
   continueRespawnQueue(state);
 }
 
+function placeRespawnFrontier(state: GameState, playerId: string, placement: PlacedTile) {
+  state.tileDeck.splice(state.tileDeck.indexOf(placement.tileId), 1);
+  const placedIndex = state.placedTiles.length;
+  state.placedTiles.push(placement);
+  refreshBoard(state);
+  for (const region of TILES[placement.tileId]!.regions) {
+    if (region.den) spawnCreatureOnDen(state, regionKey(placement.tileId, placedIndex, region.id));
+  }
+  state.respawnQueue.unshift(playerId);
+}
+
 function continueRespawnQueue(state: GameState) {
   while (state.respawnQueue.length > 0) {
     const pid = state.respawnQueue.shift()!;
@@ -944,14 +955,14 @@ function continueRespawnQueue(state: GameState) {
         addLog(state, 'No safe site remains. Reinforcements stay in reserve.', pid);
         continue;
       }
-      const tileId = state.tileDeck.splice(idx, 1)[0]!;
-      const placement = setupPlacements(state, pid, tileId)[0]!;
-      state.placedTiles.push(placement);
-      refreshBoard(state);
-      for (const r of TILES[tileId]!.regions) {
-        if (r.den) spawnCreatureOnDen(state, regionKey(tileId, state.placedTiles.length - 1, r.id));
+      const tileId = state.tileDeck[idx]!;
+      const validPlacements = setupPlacements(state, pid, tileId);
+      if (state.config.interactiveSetup) {
+        state.pendingPrompt = { type: 'PLACE_TILE', respawn: true, playerId: pid, tileId, validPlacements };
+        state.currentPlayerId = pid;
+        return;
       }
-      state.respawnQueue.unshift(pid);
+      placeRespawnFrontier(state, pid, validPlacements[0]!);
       continue;
     }
     state.pendingPrompt = {
@@ -1073,11 +1084,20 @@ function getBuildOptions(state: GameState, playerId: string) {
     buildingIds: string[];
   }> = [];
 
+  const remaining = new Map(BUILDING_LIST.map(building => [
+    building.id,
+    (building.size === 'small' ? 2 : 1) * state.players.length,
+  ]));
+  for (const building of state.buildings) {
+    remaining.set(building.defId, (remaining.get(building.defId) ?? 0) - 1);
+  }
+
   for (const t of Object.values(state.territories)) {
     if (t.ownerId !== playerId || hasBear(state, t.id)) continue;
     for (const slot of t.slots) {
       if (slot.buildingId) continue;
       const eligible = BUILDING_LIST.filter((b) => {
+        if ((remaining.get(b.id) ?? 0) <= 0) return false;
         if (player.resources.wood < b.woodCost || state.buildings.some(existing => existing.territoryId === t.id && existing.defId === b.id)) return false;
         if (slot.type === 'large') return b.size === 'large';
         if (slot.type === 'small-stone') return b.size === 'small';
@@ -1792,6 +1812,12 @@ export function dispatchCommand(currentState: GameState, command: GameCommand): 
             vp.rotation === command.placement.rotation,
         );
         if (!isLegal) throw new Error('Illegal tile placement.');
+        if (prompt.respawn) {
+          state.pendingPrompt = null;
+          placeRespawnFrontier(state, command.playerId, command.placement);
+          continueRespawnQueue(state);
+          return state;
+        }
 
         const placedIdx = state.placedTiles.length;
         const placement: PlacedTile = command.placement;
@@ -2282,6 +2308,7 @@ export function projectStateForPlayer(state: GameState, viewerId: string): Proje
     scorchedTerritoryId: scorched(state),
     creatureDeckCount: state.creatureDeck.length,
     marketCards: [...state.marketCards],
+    upcomingAchievements: [...state.achievementDeck],
     activeBattle: state.activeBattle ? clone(state.activeBattle) : null,
     pendingPrompt: state.pendingPrompt ? clone(state.pendingPrompt) : null,
     winnerIds: [...state.winnerIds],

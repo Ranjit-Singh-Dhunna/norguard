@@ -302,6 +302,7 @@ export type PendingPrompt =
     }
   | {
       type: 'PLACE_TILE';
+      respawn?: boolean;
       playerId: string;
       tileId: string;
       validPlacements: PlacedTile[];
@@ -547,6 +548,7 @@ export interface ProjectedGameState {
   scorchedTerritoryId?: string;
   creatureDeckCount: number;
   marketCards: string[];
+  upcomingAchievements?: string[];
   activeBattle: ActiveBattle | null;
   pendingPrompt: PendingPrompt | null;
   winnerIds: string[];

@@ -17,11 +17,11 @@ The [public rules reference](https://www.rulespal.com/northgard-uncharted-lands/
 ## Remaining differences and open issues
 
 1. Combat interrupts movement immediately. There is no opportunity to declare several simultaneous attacks and choose their order. Retreat routes do not account for future battles.
-2. Construction has no finite per-building inventory. Only slots, resources and local duplicate checks limit construction.
-3. The market uses original effects and quantities. Achievements are revealed in the final year, so players cannot plan around visible goals at setup. Creature preferences use species, without individual miniature colors or card-specific variants.
-4. A returning player cannot choose the position of a new frontier tile. If the deck has no legal site and no neutral territory later opens, the player can remain without troops.
-5. A trade or combat prompt can stall a room when its owner disconnects. There is no automatic timeout decision in the engine.
-6. The engine supports a longer match, but the multiplayer room starts with default settings. There is no team scoring mode.
+2. Construction uses a shared supply of two copies per player for each small building type and one copy per player for each large type.
+3. The market uses original effects and quantities. Reserved final-year achievements are visible from setup. Creature preferences use species, without individual miniature colors or card-specific variants.
+4. Returning players can choose a legal frontier placement in multiplayer. If the deck has no legal site and no neutral territory later opens, the player can remain without troops.
+5. If another player remains connected, the multiplayer server applies a default decision after a 60-second reconnect window during the match. The pre-match clan draft still requires each player.
+6. Hosts can select a 7- or 10-year match. There is no team scoring mode.
 
 ## Verification
 

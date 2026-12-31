@@ -22,6 +22,8 @@ interface Room {
   draftOrder: string[];
   draftPicks: Record<number, { playerId: string; name: string; clanId: ClanId }>;
   draftIdx: number;
+  maxYears: 7 | 10;
+  decisionTimer?: ReturnType<typeof setTimeout>;
   engagedTerritoryId: string | null;
   engagedPlayerId: string | null;
 }
@@ -40,7 +42,7 @@ function cryptoShuffle<T>(items: readonly T[]): T[] {
 type ClientMessage =
   | { type: 'CREATE_ROOM'; name: string; clanId?: ClanId }
   | { type: 'JOIN_ROOM'; code: string; name: string; clanId?: ClanId; token?: string }
-  | { type: 'START_GAME'; seed?: number }
+  | { type: 'START_GAME'; maxYears?: number }
   | { type: 'PICK_CLAN'; deckIndex: number }
   | { type: 'DRAFT_DONE' }
   | { type: 'ENGAGE'; territoryId: string | null }
@@ -71,7 +73,87 @@ function broadcastEngage(room: Room) {
   }
 }
 
+function scheduleDisconnectedDecision(room: Room) {
+  clearTimeout(room.decisionTimer);
+  const state = room.state;
+  if (!state || !room.players.some(candidate => candidate.ws)) return;
+  const prompt = state.pendingPrompt;
+  const turnPlayerId = prompt?.playerId ?? (state.phase === 'actions' ? state.currentPlayerId : null);
+  const player = room.players.find(candidate => candidate.id === turnPlayerId);
+  if (!player || player.ws) return;
+
+  const playerId = player.id;
+  let command: GameCommand;
+  switch (prompt?.type) {
+    case undefined:
+      command = { type: 'PASS', playerId };
+      break;
+    case 'TRADE':
+    case 'SCORCH':
+    case 'RAID':
+    case 'HUNT':
+    case 'CHOOSE_RECRUIT':
+    case 'CHOOSE_MOVE':
+    case 'CHOOSE_BUILD':
+      command = { type: 'SKIP_ACTION', playerId };
+      break;
+    case 'SETUP_PLACE_TILE':
+    case 'PLACE_TILE': {
+      const placement = prompt.validPlacements[0];
+      if (!placement) return;
+      command = { type: prompt.type, placement, playerId };
+      break;
+    }
+    case 'SETUP_PLACE_UNITS':
+    case 'RESPAWN_UNITS':
+    case 'CREATURE_TARGET': {
+      const territoryId = prompt.validTerritoryIds[0];
+      if (!territoryId) return;
+      command = { type: prompt.type, territoryId, playerId };
+      break;
+    }
+    case 'DRAFT_DEVELOPMENT': {
+      const cardId = prompt.options[0];
+      if (!cardId) return;
+      command = { type: 'DRAFT_CARD', cardId, playerId };
+      break;
+    }
+    case 'CHOOSE_WILD': {
+      const choice = prompt.options.includes('food') ? 'food' : prompt.options[0];
+      if (!choice) return;
+      command = { type: 'CHOOSE_WILD', choice, playerId };
+      break;
+    }
+    case 'COMBAT_FOOD':
+      command = { type: 'COMBAT_FOOD', food: 0, playerId };
+      break;
+    case 'CHOOSE_DIE_FACE':
+      command = { type: 'CHOOSE_DIE_FACE', choice: { axes: 1, skulls: 0 }, playerId };
+      break;
+    case 'CHOOSE_RETREAT': {
+      const territoryId = prompt.validTerritoryIds[0];
+      if (!territoryId) return;
+      command = { type: 'CHOOSE_RETREAT', territoryId, playerId };
+      break;
+    }
+    case 'BATTLE_RESULT':
+      command = { type: 'DISMISS_BATTLE', playerId };
+      break;
+  }
+  room.decisionTimer = setTimeout(() => {
+    if (room.state !== state || player.ws) return;
+    try {
+      room.state = dispatchCommand(state, command);
+      broadcastRoom(room);
+    } catch (error) {
+      console.error('Could not resolve a disconnected player decision', error);
+    }
+  }, 60_000);
+  room.decisionTimer.unref();
+}
+
 function broadcastRoom(room: Room) {
+  scheduleDisconnectedDecision(room);
   const lobby = {
     code: room.code,
     hostId: room.hostId,
@@ -151,6 +233,7 @@ wss.on('connection', (ws) => {
           draftOrder: [],
           draftPicks: {},
           draftIdx: 0,
+          maxYears: 7,
           engagedTerritoryId: null,
           engagedPlayerId: null,
         };
@@ -173,7 +256,12 @@ wss.on('connection', (ws) => {
         if (msg.token) {
           const existing = room.players.find((p) => p.token === msg.token);
           if (existing) {
+            const previousSocket = existing.ws;
             existing.ws = ws;
+            if (previousSocket && previousSocket !== ws) {
+              socketMeta.delete(previousSocket);
+              previousSocket.close(1000, 'Reconnected from another socket');
+            }
             socketMeta.set(ws, { roomCode: code, playerId: existing.id });
             if (room.state) {
               const sp = room.state.players.find((p) => p.id === existing.id);
@@ -226,6 +314,7 @@ wss.on('connection', (ws) => {
         }
         // Enter live synchronized Mystery Clan Draft:
         // Randomize BOTH the 7 face-down clan cards AND the player picking order!
+        room.maxYears = msg.maxYears === 10 ? 10 : 7;
         room.draftPhase = true;
         room.draftDeck = cryptoShuffle(CLAN_LIST.map((c) => c.id));
         room.draftOrder = cryptoShuffle(room.players.map((p) => p.id));
@@ -275,6 +364,7 @@ wss.on('connection', (ws) => {
             .map((p) => ({ id: p.id, name: p.name, clanId: p.clanId }));
           room.state = createGame(orderedPlayers, Date.now() % 1000000, {
             interactiveSetup: true,
+            maxYears: room.maxYears,
           });
           broadcastRoom(room);
         } else {
@@ -318,7 +408,8 @@ wss.on('connection', (ws) => {
     const room = rooms.get(meta.roomCode);
     if (!room) return;
     const pl = room.players.find((p) => p.id === meta.playerId);
-    if (pl && pl.ws === ws) pl.ws = null;
+    if (!pl || pl.ws !== ws) return;
+    pl.ws = null;
     if (room.state) {
       const sp = room.state.players.find((p) => p.id === meta.playerId);
       if (sp) sp.connected = false;

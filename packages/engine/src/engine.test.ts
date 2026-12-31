@@ -995,6 +995,22 @@ describe('Northgard: Uncharted Lands: Core Rules Engine', () => {
       expect(stoneOpt.buildingIds).toEqual(expect.arrayContaining(['runestone', 'food_silo']));
     }
 
+    const soldOut = structuredClone(state);
+    soldOut.buildings = Array.from({ length: 4 }, (_, index) => ({
+      id: `silo-${index}`,
+      defId: 'food_silo',
+      ownerId: null,
+      territoryId: 'elsewhere',
+      regionKey: `elsewhere:${index}`,
+      size: 'small',
+    }));
+    const afterBuildCard = dispatchCommand(soldOut, { type: 'PLAY_CARD', playerId: 'p1', cardIndex: 0 });
+    const buildPrompt = afterBuildCard.pendingPrompt;
+    expect(buildPrompt?.type).toBe('CHOOSE_BUILD');
+    if (buildPrompt?.type === 'CHOOSE_BUILD') {
+      expect(buildPrompt.validOptions.flatMap(option => option.buildingIds)).not.toContain('food_silo');
+    }
+
     // Move 1 across rough border A<->B -> MUST NOT be in validPairs!
     let mv1 = dispatchCommand(state, { type: 'PLAY_CARD', playerId: 'p1', cardIndex: 1 });
     if (mv1.pendingPrompt?.type === 'CHOOSE_MOVE') {
@@ -1281,6 +1297,7 @@ describe('Outposts, markets and winter', () => {
 
   it('deals two early markets, advanced markets, then achievements', () => {
     let game = quick();
+    expect(projectStateForPlayer(game, 'a').upcomingAchievements).toEqual(game.achievementDeck);
     for (let year = 1; year <= 7; year++) {
       expect(game.marketCards).toHaveLength(2);
       for (const id of game.marketCards) {
@@ -1319,6 +1336,33 @@ describe('Outposts, markets and winter', () => {
     game.tileDeck = [];
     const exhausted = passBoth(game);
     expect(Object.values(exhausted.territories).some(t => t.units.a)).toBe(false);
+  });
+
+  it('lets a returning player choose a legal frontier placement in multiplayer', () => {
+    const game = quick();
+    game.config.interactiveSetup = true;
+    game.regionUnits = {};
+    for (const territory of Object.values(game.territories)) {
+      game.regionUnits[territory.memberRegions[0]!] = { b: 1 };
+    }
+    refreshBoard(game);
+    let next = passBoth(game);
+    while (next.pendingPrompt?.type === 'TRADE') {
+      next = dispatchCommand(next, { type: 'SKIP_ACTION', playerId: next.pendingPrompt.playerId });
+    }
+    const prompt = next.pendingPrompt;
+    if (prompt?.type !== 'PLACE_TILE') throw new Error('Expected a frontier placement');
+    expect(prompt.respawn).toBe(true);
+    expect(prompt.playerId).toBe('a');
+    const placement = prompt.validPlacements.at(-1)!;
+    expect(() => dispatchCommand(next, {
+      type: 'PLACE_TILE', playerId: 'a', placement: { ...placement, x: 999 },
+    })).toThrow('Illegal tile placement');
+    const deckSize = next.tileDeck.length;
+    next = dispatchCommand(next, { type: 'PLACE_TILE', playerId: 'a', placement });
+    expect(next.placedTiles.at(-1)).toEqual(placement);
+    expect(next.tileDeck).toHaveLength(deckSize - 1);
+    expect(next.pendingPrompt?.type).toBe('RESPAWN_UNITS');
   });
 
   it('uses a direct penalty after ten Unrest cards', () => {
