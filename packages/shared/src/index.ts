@@ -163,6 +163,10 @@ export interface CreatureDef {
   resourceReward?: Partial<ResourceBag>;
   blocksHarvest?: boolean;
   onEnterRemoveUnits?: number;
+  sharesTerritory: boolean;
+  blocksBuildRecruit?: boolean;
+  blocksExploreMoveOut?: boolean;
+  movementPriority: Array<'units' | 'buildings' | 'resources'>;
   summary: string;
 }
 
@@ -176,6 +180,8 @@ export interface CreatureInstance {
 
 export interface CardAction {
   type:
+    | 'hunt'
+    | 'scorch'
     | 'explore'
     | 'recruit'
     | 'move'
@@ -189,6 +195,7 @@ export interface CardAction {
   resource?: ResourceType;
   /** This specific recruit action may place its unit in a neutral territory. */
   allowNeutralRecruit?: boolean;
+  targets?: string[];
   label: string;
 }
 
@@ -238,6 +245,8 @@ export interface ActiveBattle {
   attackerId: string;
   defenderId: string | 'creature';
   creatureId?: string;
+  creatureAttacks?: boolean;
+  resumePlayerId?: string;
   attackerUnits: number;
   attackerReinforcementFromId?: string;
   attackerMaxUnits?: number;
@@ -273,6 +282,9 @@ export interface ActiveBattle {
 }
 
 export type PendingPrompt =
+  | { type: 'SCORCH'; playerId: string; targets: string[] }
+  | { type: 'RAID'; playerId: string; targets: ResourceType[]; ownerId: string }
+  | { type: 'HUNT'; playerId: string; targets: string[] }
   | {
       type: 'SETUP_PLACE_TILE';
       playerId: string;
@@ -376,6 +388,7 @@ export interface PlayerState {
   activeCards: string[];
   discardPile: string[];
   unrestCount: number;
+  scorchedRegionKey?: string;
   clanUpgradesLeft?: string[];
   passed: boolean;
   connected: boolean;
@@ -464,6 +477,7 @@ export interface GameState {
   buildings: PlacedBuilding[];
   creatures: CreatureInstance[];
   creatureDeck: CreatureKind[];
+  creatureDiscardPile: CreatureKind[];
   developmentDeck: string[];
   achievementDeck: string[];
   marketCards: string[];
@@ -504,6 +518,7 @@ export interface PlayerSummaryView {
 }
 
 export interface ProjectedGameState {
+  maxYears: number;
   id: string;
   year: number;
   phase: Phase;
@@ -523,6 +538,7 @@ export interface ProjectedGameState {
   regionWarchief: Record<string, Record<string, number>>;
   buildings: PlacedBuilding[];
   creatures: CreatureInstance[];
+  scorchedTerritoryId?: string;
   creatureDeckCount: number;
   marketCards: string[];
   activeBattle: ActiveBattle | null;
@@ -534,6 +550,8 @@ export interface ProjectedGameState {
 }
 
 export type GameCommand =
+  | { type: 'SCORCH' | 'HUNT'; playerId: string; target: string }
+  | { type: 'RAID'; playerId: string; target: ResourceType }
   | { type: 'SETUP_PLACE_TILE'; playerId: string; placement: PlacedTile }
   | { type: 'SETUP_PLACE_UNITS'; playerId: string; territoryId: string }
   | { type: 'PLAY_CARD'; playerId: string; cardIndex: number }

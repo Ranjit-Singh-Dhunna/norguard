@@ -56,11 +56,12 @@ export function useGameAudio(
     prevSummaryKeyRef.current = key;
 
     const pLen = summary.players.length;
-    if (summaryStepIdx === 0) {
+    const creatureSteps = summary.creatureMoveEvents?.length || Number(summary.creaturesMoved.length > 0);
+    if (summaryStepIdx === creatureSteps) {
       soundManager.play('harvest');
-    } else if (summaryStepIdx === pLen) {
+    } else if (summaryStepIdx === creatureSteps + pLen) {
       soundManager.play('winter');
-    } else if (summaryStepIdx >= pLen * 2) {
+    } else if (summaryStepIdx < creatureSteps) {
       soundManager.play('creature_move', { volume: 0.80 });
     }
   }, [summaryOpen, summaryStepIdx, view?.lastYearSummary]);

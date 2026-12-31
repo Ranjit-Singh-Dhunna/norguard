@@ -11,6 +11,7 @@ import {
   BUILDINGS,
   CARDS,
   CLANS,
+  CREATURES,
   TILES,
 } from '@norguard/engine';
 import { BattleOverlay } from './BattleOverlay';
@@ -247,7 +248,7 @@ export function App() {
     else setCombatUnits(1);
   }, [view?.activeBattle?.id]);
   const audioSummaryOpen = Boolean(
-    view?.lastYearSummary &&
+    view?.lastYearSummary && view.lastYearSummary.players.length > 0 &&
       view.lastYearSummary.year > dismissedSummaryYear &&
       view.phase !== 'game_over',
   );
@@ -776,7 +777,7 @@ export function App() {
     view.players.find((p) => p.id === (prompt?.playerId ?? view.currentPlayerId))?.name ?? 'Player';
   const isViewOnly = !isMyTurn && !isMyPrompt;
   const summaryOpen = Boolean(
-    view.lastYearSummary &&
+    view.lastYearSummary && view.lastYearSummary.players.length > 0 &&
       view.lastYearSummary.year > dismissedSummaryYear &&
       view.phase !== 'game_over',
   );
@@ -792,9 +793,7 @@ export function App() {
     if (!summaryOpen || !view.lastYearSummary) return null;
     const events = view.lastYearSummary.creatureMoveEvents ?? [];
     if (events.length === 0) return null;
-    const preCreatureSteps = view.lastYearSummary.players.length * 2;
-    const activeIndex =
-      effectiveSummaryStepIdx < preCreatureSteps ? -1 : effectiveSummaryStepIdx - preCreatureSteps;
+    const activeIndex = effectiveSummaryStepIdx;
     return { events, activeIndex };
   })();
   const moveSources =
@@ -952,7 +951,7 @@ export function App() {
               <button
                 disabled={!isMyTurn || summaryOpen || viewerPlayer.resources.lore < 2 || view.yourHand.every((c) => c === 'unrest')}
                 className={stoneMode === 'cull' ? 'active' : ''}
-                title="Spend 2 Stone: permanently remove 1 non-Unrest card & draw 1"
+                title="Spend 2 Stone: permanently remove 1 non-Unrest card & draw 2"
                 onClick={() => setStoneMode((m) => (m === 'cull' ? 'none' : 'cull'))}
               >
                 2<StoneIcon size={10} /> Cull
@@ -993,6 +992,7 @@ export function App() {
               Discard All and Pick
             </button>
 
+            {view.scorchedTerritoryId && <div>Scorched Earth · {view.territories[view.scorchedTerritoryId]?.name}</div>}
             {prompt &&
               prompt.type !== 'COMBAT_FOOD' &&
               prompt.type !== 'CHOOSE_DIE_FACE' &&
@@ -1005,6 +1005,22 @@ export function App() {
                   Action: {view.players.find((p) => p.id === prompt.playerId)?.name}
                 </div>
 
+                {prompt.type === 'SCORCH' && <>
+                  <b>Mark an adjacent territory</b>
+                  {prompt.targets.map(target => <button key={target} disabled={!isMyPrompt} onClick={() => sendCommand({ type: 'SCORCH', target })}>{view.territories[target]?.name}</button>)}
+                </>}
+                {prompt.type === 'RAID' && <>
+                  <b>Take one resource from the marked harvest</b>
+                  {prompt.targets.map(target => <button key={target} disabled={!isMyPrompt} onClick={() => sendCommand({ type: 'RAID', target })}>{target === 'lore' ? 'Stone' : target}</button>)}
+                </>}
+                {prompt.type === 'HUNT' && <>
+                  <b>Challenge a creature</b>
+                  {prompt.targets.map(target => {
+                    const c = view.creatures.find(x => x.id === target)!;
+                    return <button key={target} disabled={!isMyPrompt} onClick={() => sendCommand({ type: 'HUNT', target })}>{CREATURES[c.kind].name} · {CREATURES[c.kind].strength} STR · {view.territories[c.territoryId]?.name}</button>;
+                  })}
+                </>}
+                {['SCORCH','RAID','HUNT'].includes(prompt.type) && <button disabled={!isMyPrompt} onClick={() => sendCommand({ type: 'SKIP_ACTION' })}>Skip</button>}
                 {prompt.type === 'CHOOSE_WILD' && (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
                     <div style={{ fontSize: 12 }}>Feast (Wild): choose one action:</div>
@@ -1214,7 +1230,7 @@ export function App() {
         {/* Right floating HUD: Year #/10 · Log · Fullscreen · Exit + Log */}
         <aside className="hud-col right">
           <div className="hud-right-top-row">
-            <span className="hud-year-chip">Year {view.year}/10</span>
+            <span className="hud-year-chip">Year {view.year}/{view.maxYears}</span>
             <button
               className={`hud-log-toggle ${showLog ? 'active' : ''}`}
               onClick={() => setShowLog((v) => !v)}
@@ -1332,7 +1348,7 @@ export function App() {
             <div className="market-draft-panel">
               <div className="market-draft-head">
                 <div className="meta-eyebrow">
-                  {prompt.isAchievementYear ? 'YEAR 10 · ACHIEVEMENT DRAFT' : 'DEVELOPMENT MARKET'}
+                  {prompt.isAchievementYear ? `YEAR ${view.year} · ACHIEVEMENT DRAFT` : 'DEVELOPMENT MARKET'}
                 </div>
                 <h2>Choose 1 Card for the Top of Your Deck</h2>
                 <p>Drafted cards are placed directly on top of your draw pile for next Year.</p>
@@ -1371,12 +1387,12 @@ export function App() {
         <div className="market-draft-backdrop">
           <div className="game-over-modal">
             <div className="meta-eyebrow">
-              {view.winReason === 'domination' ? 'DOMINATION VICTORY' : 'END OF YEAR 10'}
+              {view.winReason === 'domination' ? 'DOMINATION VICTORY' : `END OF YEAR ${view.year}`}
             </div>
             <h2>Final Standings</h2>
             <div className="game-over-list">
               {[...view.players]
-                .sort((a, b) => b.fame - a.fame)
+                .sort((a, b) => Number(view.winnerIds.includes(b.id)) - Number(view.winnerIds.includes(a.id)) || b.fame - a.fame)
                 .map((p, idx) => {
                   const isWinner = view.winnerIds.includes(p.id);
                   const clan = CLANS[p.clanId];

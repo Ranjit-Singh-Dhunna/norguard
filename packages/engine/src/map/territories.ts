@@ -590,7 +590,7 @@ export function getValidTilePlacements(
   playerId: string,
   regionUnits: Record<string, Record<string, number>> = {},
   regionWarchief: Record<string, Record<string, number>> = {},
-  options?: { requirePlayerOpenEdge?: boolean },
+  options?: { requirePlayerOpenEdge?: boolean; blockedSources?: Set<string> },
 ): PlacedTile[] {
   const def = TILES[tileId];
   if (!def) return [];
@@ -605,7 +605,7 @@ export function getValidTilePlacements(
     Object.values(territories)
       .filter(
         (t) =>
-          !t.isClosed &&
+          !options?.blockedSources?.has(t.id) && !t.isClosed &&
           ((t.units[playerId] ?? 0) > 0 || (t.warchief[playerId] ?? 0) > 0),
       )
       .map((t) => t.id),

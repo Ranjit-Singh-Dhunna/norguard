@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { getClosedTerritoryFame, getWinterUpkeep, type PlacedTile } from '@norguard/shared';
 import {
   CREATURES,
+  buildCreatureDeck,
   TILES,
   computeFinalFame,
   createGame,
@@ -160,7 +161,7 @@ describe('Northgard: Uncharted Lands: Core Rules Engine', () => {
 
     expect(state.creatures.length).toBe(1);
     const wolf = state.creatures[0]!;
-    expect(wolf.kind).toBe('wolf');
+    expect(wolf.kind).not.toBe('fallen_valkyrie');
     // Wolf starts in Bear Hollow region C (connected to A via normal border and B via ROUGH border)
     const startT = state.territories[wolf.territoryId]!;
     expect(startT.hasDen).toBe(true);
@@ -418,13 +419,17 @@ describe('Northgard: Uncharted Lands: Core Rules Engine', () => {
           name: `P${i + 1}`,
           clanId: clans[i]!,
         }));
-        let state = createGame(players, seed * 101 + count);
+        let state = createGame(players, seed * 101 + count, { maxYears: 10 });
         let steps = 0;
 
         while (state.phase !== 'game_over' && steps++ < 1000) {
           const pr = state.pendingPrompt;
           if (pr) {
-            if (pr.type === 'PLACE_TILE') {
+            if (pr.type === 'HUNT' || pr.type === 'SCORCH') {
+              state = dispatchCommand(state, { type: pr.type, playerId: pr.playerId, target: pr.targets[0]! });
+            } else if (pr.type === 'RAID') {
+              state = dispatchCommand(state, { type: 'RAID', playerId: pr.playerId, target: pr.targets[0]! });
+            } else if (pr.type === 'PLACE_TILE') {
               state = dispatchCommand(state, {
                 type: 'PLACE_TILE',
                 playerId: pr.playerId,
@@ -622,7 +627,7 @@ describe('Northgard: Uncharted Lands: Core Rules Engine', () => {
     expect(valid.some((p) => p.x === 1 && p.y === 1 && p.rotation === 0)).toBe(true);
   });
 
-  it('applies Harvest & Winter clan abilities (Goat +1F, Boar +1L, Bear -1F upkeep) and snapshots lastYearSummary', () => {
+  it('excludes Kaija from upkeep and grants no passive Goat or Boar harvest and snapshots lastYearSummary', () => {
     let state = createGame(
       [
         { id: 'p1', name: 'Gunn', clanId: 'goat' },
@@ -672,21 +677,21 @@ describe('Northgard: Uncharted Lands: Core Rules Engine', () => {
 
     expect(s1.beforeFood).toBe(startP1.food);
     expect(s1.afterHarvestFood).toBe(startP1.food + s1.harvestFood);
-    expect(s1.clanAbilityNote).toContain('Goat');
+    expect(s1.clanAbilityNote).toBeUndefined();
     expect(s1.upkeepFood).toBe(1);
     expect(s1.afterWinterFood).toBe(s1.afterHarvestFood - 1);
 
     expect(s2.beforeLore).toBe(startP2.lore);
     expect(s2.afterHarvestLore).toBe(startP2.lore + s2.harvestLore);
-    expect(s2.clanAbilityNote).toContain('Boar');
+    expect(s2.clanAbilityNote).toBeUndefined();
 
     expect(s3.beforeFood).toBe(startP3.food);
-    expect(s3.upkeepFood).toBe(0); // Bear saves 1 Food (1 -> 0)
-    expect(s3.clanAbilityNote).toContain('Bear');
-    expect(s3.afterWinterFood).toBe(s3.afterHarvestFood);
+    expect(s3.upkeepFood).toBe(1);
+    expect(s3.unitsAtWinter).toBe(4);
+    expect(s3.afterWinterFood).toBe(s3.afterHarvestFood - 1);
   });
 
-  it('grants Wolf +1 STR when attacking and Raven +1 Wood on Explore', () => {
+  it('removes flat Wolf attack and Raven exploration bonuses', () => {
     let state = createGame(
       [
         { id: 'p1', name: 'Ulf', clanId: 'wolf' },
@@ -697,7 +702,7 @@ describe('Northgard: Uncharted Lands: Core Rules Engine', () => {
     const p1T = Object.values(state.territories).find((t) => (t.units['p1'] ?? 0) > 0)!;
     const p2T = Object.values(state.territories).find((t) => (t.units['p2'] ?? 0) > 0)!;
 
-    // Wolf attacks -> attackerBonus must start at +1
+
     state.players[0]!.hand[0] = 'start_move';
     let afterMove = dispatchCommand(state, { type: 'PLAY_CARD', playerId: 'p1', cardIndex: 0 });
     afterMove = dispatchCommand(afterMove, {
@@ -707,9 +712,9 @@ describe('Northgard: Uncharted Lands: Core Rules Engine', () => {
       toId: p2T.id,
       count: 3,
     });
-    expect(afterMove.activeBattle?.attackerBonus).toBe(1);
+    expect(afterMove.activeBattle?.attackerBonus).toBe(0);
 
-    // Raven explores -> +1 Wood
+
     state.currentPlayerId = 'p2';
     state.players[1]!.hand[0] = 'start_explore';
     const woodBefore = state.players[1]!.resources.wood;
@@ -721,7 +726,7 @@ describe('Northgard: Uncharted Lands: Core Rules Engine', () => {
       playerId: 'p2',
       placement: pr!.validPlacements[0]!,
     });
-    expect(afterExp.players[1]!.resources.wood).toBe(woodBefore + 1);
+    expect(afterExp.players[1]!.resources.wood).toBe(woodBefore);
   });
 
   it('increases hand size immediately and each Start of Year when building a Longhouse', () => {
@@ -779,18 +784,18 @@ describe('Northgard: Uncharted Lands: Core Rules Engine', () => {
     expect(state.players[0]!.hand.length).toBe(5);
   });
 
-  it('awards Snake +1 Fame winning player attack and Stag +1 Fame when closing a territory during Explore', () => {
-    // 1. Snake winning player attack bonus
+  it('awards Stag Fame on conquest and when closing a territory during Explore', () => {
+
     let state = createGame(
       [
-        { id: 'p1', name: 'Sera', clanId: 'snake' },
+        { id: 'p1', name: 'Sera', clanId: 'stag' },
         { id: 'p2', name: 'Bjorn', clanId: 'wolf' },
       ],
       10,
     );
     const p1T = Object.values(state.territories).find((t) => (t.units['p1'] ?? 0) > 0)!;
     const p2T = Object.values(state.territories).find((t) => (t.units['p2'] ?? 0) > 0)!;
-    // Give Snake overwhelming army & zero food so it wins cleanly against Bjorn
+    // Give Stag overwhelming army & zero food so it wins cleanly against Bjorn
     const rk1 = p1T.memberRegions.find((r) => state.regionUnits[r]?.['p1']) ?? p1T.memberRegions[0]!;
     const rk2 = p2T.memberRegions.find((r) => state.regionUnits[r]?.['p2']) ?? p2T.memberRegions[0]!;
     state.regionUnits[rk1] = { ...(state.regionUnits[rk1] ?? {}), p1: 8 };
@@ -879,7 +884,7 @@ describe('Northgard: Uncharted Lands: Core Rules Engine', () => {
     expect(state.players[0]!.discardPile).toContain('start_move');
     expect(state.players[0]!.hand).toHaveLength(2);
 
-    // 2 Stone Cull: permanently removes non-Unrest card (NOT added to discard) and draws 1
+    // 2 Stone Cull: permanently removes non-Unrest card (NOT added to discard) and draws 2
     // Official IRL rule: Unrest cards CANNOT be culled!
     state.players[0]!.hand[0] = 'unrest';
     state.players[0]!.unrestCount = 1;
@@ -887,15 +892,16 @@ describe('Northgard: Uncharted Lands: Core Rules Engine', () => {
 
     const discardBefore = state.players[0]!.discardPile.length;
     state.players[0]!.hand[0] = 'start_explore';
+    state.players[0]!.drawPile = ['start_recruit', 'start_feast'];
     state = dispatchCommand(state, { type: 'STONE_CULL', playerId: 'p1', cardIndex: 0 });
     expect(state.players[0]!.resources.lore).toBe(3);
     expect(state.players[0]!.discardPile.length).toBe(discardBefore);
-    expect(state.players[0]!.hand).toHaveLength(2);
+    expect(state.players[0]!.hand).toHaveLength(3);
 
     // 3 Stone Upgrade: draws a Development card straight into hand
     state = dispatchCommand(state, { type: 'STONE_UPGRADE', playerId: 'p1' });
     expect(state.players[0]!.resources.lore).toBe(0);
-    expect(state.players[0]!.hand).toHaveLength(3);
+    expect(state.players[0]!.hand).toHaveLength(4);
 
     // Projected state exposes exact sub-region units
     const view = projectStateForPlayer(state, 'p1');
@@ -1134,5 +1140,102 @@ describe('Northgard: Uncharted Lands: Core Rules Engine', () => {
     );
     expect(valid).toEqual([]);
     void placed;
+  });
+});
+
+describe('Clan and creature interactions', () => {
+  const players = [
+    { id: 'a', name: 'Alva', clanId: 'snake' as const },
+    { id: 'b', name: 'Bryn', clanId: 'bear' as const },
+  ];
+
+  it('keeps the opening creature stack free of Valkyries', () => {
+    for (let n = 2; n <= 5; n++) {
+      const deck = buildCreatureDeck(n, 123);
+      expect(deck.cards).toHaveLength(9);
+      expect(deck.cards.slice(0, n + 1)).not.toContain('fallen_valkyrie');
+      expect(deck.cards.filter(c => c === 'fallen_valkyrie')).toHaveLength(2);
+    }
+  });
+
+  it('marks an enemy before moving and applies the bonus in battle', () => {
+    let game = createGame(players, 7, { creaturesEnabled: false });
+    const from = Object.values(game.territories).find(t => t.ownerId === 'a')!;
+    const to = Object.values(game.territories).find(t => t.ownerId === 'b')!;
+    game.players[0]!.hand = ['clan_snake'];
+    game = dispatchCommand(game, { type: 'PLAY_CARD', playerId: 'a', cardIndex: 0 });
+    expect(() => dispatchCommand(game, { type: 'SCORCH', playerId: 'a', target: from.id })).toThrow();
+    game = dispatchCommand(game, { type: 'SCORCH', playerId: 'a', target: to.id });
+    game = dispatchCommand(game, { type: 'MOVE', playerId: 'a', fromId: from.id, toId: to.id, count: 1 });
+    expect(game.activeBattle?.attackerBonus).toBe(1);
+    expect(game.activeBattle?.defenderWarchief).toBe(1);
+    expect(game.activeBattle?.defenderBonus).toBe(0);
+  });
+
+  it('lets a trapped player challenge the bear without crossing a border', () => {
+    let game = createGame(players, 9);
+    const t = Object.values(game.territories).find(t => t.ownerId === 'a')!;
+    const bear = game.creatures[0]!;
+    bear.kind = 'brown_bear';
+    bear.territoryId = t.id;
+    refreshBoard(game);
+    game.players[0]!.hand = ['start_move'];
+    game = dispatchCommand(game, { type: 'PLAY_CARD', playerId: 'a', cardIndex: 0 });
+    expect(game.pendingPrompt?.type).toBe('HUNT');
+    game = dispatchCommand(game, { type: 'HUNT', playerId: 'a', target: bear.id });
+    expect(game.activeBattle?.defenderBonus).toBe(6);
+    game = dispatchCommand(game, { type: 'COMBAT_FOOD', playerId: 'a', food: 0 });
+    if (game.pendingPrompt?.type === 'CHOOSE_DIE_FACE') {
+      game = dispatchCommand(game, { type: 'CHOOSE_DIE_FACE', playerId: 'a', choice: { axes: 0, skulls: 1 } });
+    }
+    expect(game.pendingPrompt?.type).toBe('BATTLE_RESULT');
+    expect(game.territories[t.id]?.ownerId).toBe('a');
+  });
+
+  it('resumes harvest after a Valkyrie attacks during creature movement', () => {
+    let game = createGame(players, 9);
+    game.creatures[0]!.kind = 'fallen_valkyrie';
+    game.marketCards = [];
+    for (const playerId of ['a','b']) game = dispatchCommand(game, { type: 'PASS', playerId });
+    expect(game.activeBattle?.creatureAttacks).toBe(true);
+    expect(game.lastYearSummary?.players).toHaveLength(0);
+    const playerId = game.currentPlayerId;
+    game = dispatchCommand(game, { type: 'COMBAT_FOOD', playerId, food: 0 });
+    if (game.pendingPrompt?.type === 'CHOOSE_DIE_FACE') {
+      game = dispatchCommand(game, { type: 'CHOOSE_DIE_FACE', playerId, choice: { axes: 1, skulls: 0 } });
+    }
+    if (game.pendingPrompt?.type === 'CHOOSE_RETREAT') {
+      game = dispatchCommand(game, { type: 'CHOOSE_RETREAT', playerId, territoryId: game.pendingPrompt.validTerritoryIds[0]! });
+    }
+    game = dispatchCommand(game, { type: 'DISMISS_BATTLE', playerId });
+    expect(game.lastYearSummary?.players).toHaveLength(2);
+  });
+
+  it('diverts only building production from a wolf territory and preserves stockpiles', () => {
+    let game = createGame(players, 9);
+    const enemy = Object.values(game.territories).find(t => t.ownerId === 'b')!;
+    const key = enemy.memberRegions[0]!;
+    game.players[0]!.scorchedRegionKey = key;
+    game.buildings.push({ id: 'mill', defId: 'woodcutters_hut', ownerId: 'b', territoryId: enemy.id, regionKey: key, size: 'small' });
+    game.creatures[0]!.kind = 'wolf';
+    game.marketCards = [];
+    refreshBoard(game);
+    for (const playerId of ['a','b']) game = dispatchCommand(game, { type: 'PASS', playerId });
+    expect(game.pendingPrompt).toMatchObject({ type: 'RAID', targets: ['wood'] });
+    expect(() => dispatchCommand(game, { type: 'RAID', playerId: 'a', target: 'food' })).toThrow();
+    const skipped = dispatchCommand(game, { type: 'SKIP_ACTION', playerId: 'a' });
+    const taken = dispatchCommand(game, { type: 'RAID', playerId: 'a', target: 'wood' });
+    expect(taken.players[0]!.resources.wood).toBe(skipped.players[0]!.resources.wood + 1);
+    expect(taken.players[1]!.resources.wood).toBe(skipped.players[1]!.resources.wood - 1);
+  });
+
+  it('projects final score including stored resources and Unrest', () => {
+    const game = createGame(players, 1);
+    game.phase = 'game_over';
+    game.winReason = 'fame';
+    game.players[0]!.drawPile.push('unrest');
+    const view = projectStateForPlayer(game, 'a');
+    expect(view.players[0]!.fame).toBe(computeFinalFame(game, game.players[0]!));
+    expect(view.maxYears).toBe(game.config.maxYears);
   });
 });

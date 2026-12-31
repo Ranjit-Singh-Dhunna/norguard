@@ -45,20 +45,20 @@ export function GuideModal({ onClose }: GuideModalProps) {
         <div className="guide-body">
           {page === 0 && (
             <div className="guide-section">
-              <p><b>Norguard: Uncharted Lands</b> is a 2–5 player Nordic territory-control deckbuilder played over <b>10 Years</b>.</p>
+              <p><b>Norguard: Uncharted Lands</b> is a 2–5 player Nordic territory-control deckbuilder played over <b>7 years by default</b>.</p>
               <div className="guide-grid-2">
                 <div className="guide-box">
                   <h4>Instant Domination Win</h4>
                   <p>Control <b>3 Closed Territories</b> that each contain at least <b>1 Large Building</b> (octagon slot). Game ends immediately.</p>
                 </div>
                 <div className="guide-box">
-                  <h4>Year 10 Fame Victory</h4>
-                  <p>Otherwise, after Year 10 Harvest &amp; Achievement scoring, the highest <b><FameIcon size={12} /> Fame</b> wins (minus <b>-5</b> per Unrest card).</p>
+                  <h4>Final Fame</h4>
+                  <p>Otherwise, after the final Harvest &amp; Achievement scoring, the highest <b><FameIcon size={12} /> Fame</b> wins (minus <b>-5</b> per Unrest card).</p>
                 </div>
               </div>
               <div className="guide-box">
                 <h4>Tie-Breakers</h4>
-                <p>Most total resources (<FoodIcon size={12} /> + <WoodIcon size={12} /> + <StoneIcon size={12} />) → most territories → most warriors on map → most buildings.</p>
+                <p>Each three leftover resources add 1 Fame. Break ties by most territories → most warriors on map → most buildings.</p>
               </div>
             </div>
           )}
@@ -66,12 +66,12 @@ export function GuideModal({ onClose }: GuideModalProps) {
           {page === 1 && (
             <div className="guide-section">
               <ol className="guide-steps">
-                <li><b>Start of Year:</b> Draw 4 cards (+1 per Longhouse or Menhir). Market displays Development cards (or Achievement cards in Year 10).</li>
+                <li><b>Start of Year:</b> Draw 4 cards (+1 per Longhouse or Menhir). Market displays Development cards (or Achievement cards in the final year).</li>
                 <li><b>Actions:</b> Take turns playing 1 card each (cards marked <b>⚡ Quick</b> let you play another card right away). You may also use Stone actions before playing or passing.</li>
                 <li><b>Discard All and Pick:</b> When done (or out of cards), discard your hand and pick 1 card from the market onto the top of your draw pile. First to pass claims the First Player crown for next Year.</li>
-                <li><b>Harvest:</b> Every occupied territory with <b>no Creature</b> produces its resources. Closed territories also score Fame equal to their tile count!</li>
+                <li><b>Creatures:</b> Move in arrival order before harvest. A Move action lets you challenge a creature even if you stay put.</li>
+                <li><b>Harvest:</b> Wolves block terrain yields and Fame. Buildings still produce. Closed territories also score Fame equal to their tile count!</li>
                 <li><b>Winter:</b> Pay Food (and Wood for large armies) based on warriors on the map. Any shortfall gives <b>1 Unrest card (-5 Fame)</b>.</li>
-                <li><b>Creature Phase:</b> Each monster moves 1 border toward an adjacent occupied territory (ignoring Stone borders). Wolves &amp; Bears can strike!</li>
               </ol>
               <div className="guide-box">
                 <h4>Winter Upkeep Table</h4>
@@ -108,7 +108,7 @@ export function GuideModal({ onClose }: GuideModalProps) {
                   <h4>Borders &amp; Movement</h4>
                   <ul>
                     <li><b>Wood border:</b> costs <b>1 pt</b>. Allows retreats.</li>
-                    <li><b>Stone border:</b> costs <b>2 pts</b> in a single Move action. Blocks retreats. Creatures ignore it.</li>
+                    <li><b>Stone border:</b> costs <b>2 pts</b> in a single Move action. Creatures ignore it.</li>
                     <li>Any number of warriors in a territory can cross together for that border&apos;s point cost.</li>
                   </ul>
                 </div>
@@ -148,7 +148,7 @@ export function GuideModal({ onClose }: GuideModalProps) {
                   <h4>Stone Actions (Top-Left)</h4>
                   <ul>
                     <li><b>1 <StoneIcon size={11} /> Swap:</b> Discard 1 card from hand and draw 1 replacement.</li>
-                    <li><b>2 <StoneIcon size={11} /> Cull:</b> Permanently remove 1 non-Unrest card from your deck and draw 1.</li>
+                    <li><b>2 <StoneIcon size={11} /> Cull:</b> Permanently remove 1 non-Unrest card from your deck and draw 2.</li>
                     <li><b>3 <StoneIcon size={11} /> +Card:</b> Pick 1 of your 2 exclusive Clan Upgrade cards directly into hand (or a Development card once both are claimed).</li>
                   </ul>
                 </div>
@@ -157,7 +157,7 @@ export function GuideModal({ onClose }: GuideModalProps) {
                   <ul>
                     <li><b>Starting (6 + 1 Clan):</b> Balanced base actions.</li>
                     <li><b>Development:</b> Drafted on Discard All and Pick in Years 1–6.</li>
-                    <li><b>Achievement (Gold):</b> Drafted in Year 10. Dynamic empire-scoring bonuses!</li>
+                    <li><b>Achievement (Gold):</b> Drafted in the final year. Dynamic empire-scoring bonuses!</li>
                     <li><b>Unrest:</b> Winter penalty, <b>-5 Fame</b> at game end, cannot be culled.</li>
                   </ul>
                 </div>
@@ -173,8 +173,8 @@ export function GuideModal({ onClose }: GuideModalProps) {
                   <li>Spend <b><FoodIcon size={12} /> Food</b> (up to your warrior count) for <b>+1 STR</b> each.</li>
                   <li>Both sides roll <b>1 custom Combat Die</b>: Blank (0), 1 Axe (+1), 2 Axes (+2), 3 Axes (+3), 1 Skull (-1 enemy unit), or Hybrid (choose 1 Axe or 1 Skull).</li>
                   <li><b>Skulls resolve first</b> (against players only; Creatures ignore Skull casualties!).</li>
-                  <li>Add surviving warriors + Food + Axes + bonuses (Defense Tower, Fortress, Wolf attack, Kaija defense).</li>
-                  <li><b>Highest total wins. Ties go to the Defender.</b> Losing player retreats surviving units across a Wood border (if any).</li>
+                  <li>Add surviving warriors + Food + Axes + bonuses (Defense Tower, Fortress, Scorched Earth, Kaija worth two).</li>
+                  <li><b>Highest total wins. Ties go to the Defender.</b> Losing player retreats surviving units across either passable border unless fighting a sharing creature.</li>
                 </ol>
               </div>
               <div className="guide-box">

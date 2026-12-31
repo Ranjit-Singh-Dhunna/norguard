@@ -1,6 +1,6 @@
 import type { ClanDef, ClanId } from '@norguard/shared';
 
-/** Base game clans (7 total). Specific clan cards/powers will be refined during Phase 0 image checks. */
+/** Base game clan powers. */
 export const CLANS: Record<ClanId, ClanDef> = {
   stag: {
     id: 'stag',
@@ -8,7 +8,7 @@ export const CLANS: Record<ClanId, ClanDef> = {
     color: '#f59e0b',
     accent: '#fef3c7',
     badge: 'ST',
-    powerSummary: 'Ability: +1 Fame whenever you close a territory during Explore.',
+    powerSummary: 'Gain 1 Fame per controlled territory closed by exploring or conquered in battle.',
     startingUnits: 3,
     startingResources: { food: 3, wood: 2, lore: 1 },
   },
@@ -18,7 +18,7 @@ export const CLANS: Record<ClanId, ClanDef> = {
     color: '#dc2626',
     accent: '#fecaca',
     badge: 'WF',
-    powerSummary: 'Ability: +1 Combat Strength when attacking players or Creatures.',
+    powerSummary: 'Gain 1 Food when you win combat as the attacker.',
     startingUnits: 3,
     startingResources: { food: 3, wood: 2, lore: 1 },
   },
@@ -28,7 +28,7 @@ export const CLANS: Record<ClanId, ClanDef> = {
     color: '#16a34a',
     accent: '#bbf7d0',
     badge: 'GT',
-    powerSummary: 'Ability: +1 bonus Food during every Harvest phase.',
+    powerSummary: 'Gain 1 Food when you build a small building, or 2 Food for a large building.',
     startingUnits: 3,
     startingResources: { food: 4, wood: 2, lore: 0 },
   },
@@ -38,7 +38,7 @@ export const CLANS: Record<ClanId, ClanDef> = {
     color: '#2563eb',
     accent: '#bfdbfe',
     badge: 'RV',
-    powerSummary: 'Ability: +1 bonus Wood every time you Explore a new tile.',
+    powerSummary: 'When Explore closes one or more of your territories, collect their resource yields immediately.',
     startingUnits: 3,
     startingResources: { food: 2, wood: 3, lore: 1 },
   },
@@ -48,7 +48,7 @@ export const CLANS: Record<ClanId, ClanDef> = {
     color: '#9333ea',
     accent: '#e9d5ff',
     badge: 'BR',
-    powerSummary: 'Ability: +1 bonus Stone during every Harvest phase.',
+    powerSummary: 'Gain 1 Stone when Explore closes no territories.',
     startingUnits: 3,
     startingResources: { food: 3, wood: 1, lore: 2 },
   },
@@ -58,11 +58,11 @@ export const CLANS: Record<ClanId, ClanDef> = {
     color: '#06b6d4',
     accent: '#cffafe',
     badge: 'BE',
-    powerSummary: 'Kaija (Armored Bear): +1 Combat Strength when defending. Also -1 Food in Winter upkeep (min 0).',
+    powerSummary: 'Kaija is worth 2 combat points, cannot enter enemy territories, and is excluded from Winter upkeep.',
     startingUnits: 3,
     startingResources: { food: 3, wood: 2, lore: 1 },
     hasWarchief: true,
-    startingNote: 'Commands Kaija, the Armored Bear, defending fiercely through harsh winters.',
+    startingNote: 'Kaija, the Armored Bear, joins your starting force.',
   },
   snake: {
     id: 'snake',
@@ -70,7 +70,7 @@ export const CLANS: Record<ClanId, ClanDef> = {
     color: '#ec4899',
     accent: '#fbcfe8',
     badge: 'SN',
-    powerSummary: 'Ability: +1 Fame whenever you win an attack against another player.',
+    powerSummary: 'Place the Scorched Earth token before clan actions. Gain 1 combat point there; in Harvest, steal 1 resource from an enemy there.',
     startingUnits: 3,
     startingResources: { food: 2, wood: 2, lore: 2 },
   },

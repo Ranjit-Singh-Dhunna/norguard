@@ -12,6 +12,7 @@ import {
   type PlacedTile,
   type PlayerState,
   type ProjectedGameState,
+  type ResourceBag,
 } from '@norguard/shared';
 import { BUILDINGS, BUILDING_LIST } from './data/buildings.js';
 import {
@@ -141,6 +142,7 @@ function removeUnitsFromTerritory(
   count: number,
 ): number {
   const res = removeUnitsDetailed(state, territoryId, playerId, count);
+  getPlayer(state, playerId).reserveUnits += res.units;
   return res.units + res.warchief;
 }
 
@@ -273,6 +275,8 @@ export function createGame(
   rngState = devDeckSh.nextState;
   const achDeckSh = shuffle(buildAchievementDeck(), rngState);
   rngState = achDeckSh.nextState;
+  const creatureDeckSh = buildCreatureDeck(players.length, rngState);
+  rngState = creatureDeckSh.nextState;
 
   const placedTiles: PlacedTile[] = config.interactiveSetup
     ? [{ tileId: 'tile_start_hub', x: 0, y: 0, rotation: 0 }]
@@ -308,7 +312,8 @@ export function createGame(
     regionWarchief: {},
     buildings: [],
     creatures: [],
-    creatureDeck: buildCreatureDeck(),
+    creatureDeck: creatureDeckSh.cards,
+    creatureDiscardPile: [],
     developmentDeck: devDeckSh.items,
     achievementDeck: achDeckSh.items,
     marketCards: [],
@@ -470,12 +475,19 @@ function promptNextSetupPlayer(state: GameState) {
   addLog(state, `${getPlayer(state, pid).name} draws ${TILES[chosenTileId]?.name ?? chosenTileId} for starting setup.`, pid);
 }
 
-function spawnCreatureOnDen(state: GameState, denRk: string) {
-  if (!state.config.creaturesEnabled || state.creatureDeck.length === 0) return;
+function spawnCreatureOnDen(state: GameState, denRk: string, activateOnArrival = false) {
+  if (!state.config.creaturesEnabled) return;
+  if (!state.creatureDeck.length && state.creatureDiscardPile?.length) {
+    const deck = shuffle(state.creatureDiscardPile, state.rngState);
+    state.rngState = deck.nextState;
+    state.creatureDeck = deck.items;
+    state.creatureDiscardPile = [];
+  }
+  if (!state.creatureDeck.length) return;
   const tid = findTerritoryIdForRegionKey(state.territories, denRk);
   if (!tid) return;
   const t = state.territories[tid];
-  if (!t || t.creatureId) return;
+  if (!t) return;
 
   const kind = state.creatureDeck.shift()!;
   const def = CREATURES[kind];
@@ -490,21 +502,25 @@ function spawnCreatureOnDen(state: GameState, denRk: string) {
   refreshBoard(state, { [creatureId]: denRk });
   addLog(state, `A ${def.name} (STR ${def.strength}) spawned at the Den!`);
 
-  // Brown Bear / Draugr / Valkyrie remove 1 player unit if spawning into an occupied territory
-  const updatedT = state.territories[findTerritoryIdForRegionKey(state.territories, denRk) ?? tid];
-  if (updatedT && def.onEnterRemoveUnits) {
-    for (const pid of Object.keys(updatedT.units)) {
-      if ((updatedT.units[pid] ?? 0) > 0) {
-        const lost = removeUnitsFromTerritory(state, updatedT.id, pid, def.onEnterRemoveUnits);
-        if (lost > 0) {
-          const pl = getPlayer(state, pid);
-          pl.reserveUnits += lost;
-          addLog(state, `${def.name} ambushed ${pl.name} on spawn (-${lost} unit).`, pid);
-        }
-      }
-    }
+  if (activateOnArrival) resolveArrival(state, creatureId);
+}
+
+function resolveArrival(state: GameState, id: string) {
+  const c = state.creatures.find(c => c.id === id)!;
+  const t = state.territories[c.territoryId]!;
+  if (!t.ownerId) return [];
+  const def = CREATURES[c.kind];
+  if (!def.sharesTerritory) {
+    startBattle(state, t.id, t.ownerId, 'creature', id, undefined, true);
+  } else if (def.onEnterRemoveUnits) {
+    const player = getPlayer(state, t.ownerId);
+    const lost = removeUnitsDetailed(state, t.id, player.id, def.onEnterRemoveUnits);
+    player.reserveUnits += lost.units;
     refreshBoard(state);
+    addLog(state, `${def.name} struck ${player.name} in ${t.name}.`, player.id);
+    return [{ playerId: player.id, count: lost.units + lost.warchief }];
   }
+  return [];
 }
 
 function getPlayerHandSizeBonus(state: GameState, playerId: string): number {
@@ -549,7 +565,7 @@ function beginStartOfYear(state: GameState) {
 
 function advanceTurnOrEndActions(state: GameState) {
   if (state.players.every((p) => p.passed)) {
-    beginHarvest(state);
+    beginCreaturePhase(state);
     return;
   }
   const n = state.players.length;
@@ -571,17 +587,48 @@ function getOrderedPlayersFromFirst(state: GameState): PlayerState[] {
   return state.players.map((_, i) => state.players[(startIdx + i) % state.players.length]!);
 }
 
+function hasBear(state: GameState, id: string) {
+  return state.creatures.some(c => c.territoryId === id && CREATURES[c.kind].blocksExploreMoveOut);
+}
+
+function hostileCreatures(state: GameState, id: string) {
+  return state.creatures.filter(c => c.territoryId === id && !CREATURES[c.kind].sharesTerritory);
+}
+
+function scorched(state: GameState) {
+  const key = state.players.find(p => p.clanId === 'snake')?.scorchedRegionKey;
+  return key ? findTerritoryIdForRegionKey(state.territories, key) ?? undefined : undefined;
+}
+
+function territoryYield(state: GameState, t: ComputedTerritory) {
+  const blocked = state.creatures.some(c => c.territoryId === t.id && CREATURES[c.kind].blocksHarvest);
+  const resources = blocked ? { food: 0, wood: 0, lore: 0 } : { ...t.resources };
+  for (const b of state.buildings) {
+    if (b.territoryId !== t.id) continue;
+    const gain = BUILDINGS[b.defId]?.harvestResources;
+    for (const key of ['food', 'wood', 'lore'] as const) resources[key] += gain?.[key] ?? 0;
+  }
+  return { blocked, resources };
+}
+
 function beginHarvest(state: GameState) {
   state.phase = 'harvest';
   addLog(state, `--- Harvest Phase (Year ${state.year}) ---`);
+  const snake = state.players.find(p => p.clanId === 'snake');
+  const t = state.territories[scorched(state) ?? ''];
+  if (snake && t?.ownerId && t.ownerId !== snake.id) {
+    const { resources } = territoryYield(state, t);
+    const targets = (['food','wood','lore'] as const).filter(k => resources[k] > 0);
+    if (targets.length) {
+      state.pendingPrompt = { type: 'RAID', playerId: snake.id, targets, ownerId: t.ownerId };
+      state.currentPlayerId = snake.id;
+      return;
+    }
+  }
+  collectHarvest(state);
+}
 
-  state.lastYearSummary = {
-    year: state.year,
-    players: [],
-    creaturesMoved: [],
-    creatureMoveEvents: [],
-  };
-
+function collectHarvest(state: GameState, raid?: { ownerId: string; resource: keyof ResourceBag }) {
   for (const p of getOrderedPlayersFromFirst(state)) {
     const beforeFood = p.resources.food;
     const beforeWood = p.resources.wood;
@@ -598,43 +645,32 @@ function beginHarvest(state: GameState) {
     for (const t of Object.values(state.territories)) {
       if (t.ownerId !== p.id) continue;
 
-      const creature = t.creatureId ? state.creatures.find((c) => c.id === t.creatureId) : null;
-      const blockedByWolf = creature ? Boolean(CREATURES[creature.kind].blocksHarvest) : false;
-
-      if (t.isClosed) {
+      const { blocked: blockedByWolf, resources } = territoryYield(state, t);
+      gainedFood += resources.food;
+      gainedWood += resources.wood;
+      gainedLore += resources.lore;
+      if (t.isClosed && !blockedByWolf) {
         gainedFame += t.closedFame;
         closedFame += t.closedFame;
       }
-      gainedFame += t.fame;
-
-      if (!blockedByWolf) {
-        gainedFood += t.resources.food;
-        gainedWood += t.resources.wood;
-        gainedLore += t.resources.lore;
-      }
+      if (!blockedByWolf) gainedFame += t.fame;
 
       for (const b of state.buildings) {
         if (b.territoryId !== t.id || b.ownerId !== p.id) continue;
         const bdef = BUILDINGS[b.defId];
         if (!bdef) continue;
-        if (!blockedByWolf && bdef.harvestResources) {
-          gainedFood += bdef.harvestResources.food ?? 0;
-          gainedWood += bdef.harvestResources.wood ?? 0;
-          gainedLore += bdef.harvestResources.lore ?? 0;
-        }
         if (bdef.harvestFame && (bdef.alwaysHarvestFame || t.isClosed)) {
           gainedFame += bdef.harvestFame;
         }
       }
     }
 
-    // Active Clan Abilities: Goat (+1 Food Harvest), Boar (+1 Stone Harvest)
-    if (p.clanId === 'goat') {
-      gainedFood += 1;
-      clanAbilityNote = 'Goat Ability: +1 Food';
-    } else if (p.clanId === 'boar') {
-      gainedLore += 1;
-      clanAbilityNote = 'Boar Ability: +1 Stone';
+    if (raid) {
+      const delta = p.clanId === 'snake' ? 1 : p.id === raid.ownerId ? -1 : 0;
+      if (raid.resource === 'food') gainedFood += delta;
+      if (raid.resource === 'wood') gainedWood += delta;
+      if (raid.resource === 'lore') gainedLore += delta;
+      if (delta) clanAbilityNote = `Scorched Earth: ${delta > 0 ? '+' : ''}${delta} ${raid.resource}`;
     }
 
     p.resources.food += gainedFood;
@@ -642,7 +678,7 @@ function beginHarvest(state: GameState) {
     p.resources.lore += gainedLore;
     p.fame += gainedFame;
 
-    state.lastYearSummary.players.push({
+    state.lastYearSummary!.players.push({
       playerId: p.id,
       name: p.name,
       clanId: p.clanId,
@@ -686,17 +722,16 @@ function beginWinter(state: GameState) {
 
   if (state.year === 1 && !state.config.yearOneWinter) {
     addLog(state, 'Year 1 Winter exempt by game rules.');
-    beginCreaturePhase(state);
+    beginEndOfYear(state);
     return;
   }
 
   for (const p of getOrderedPlayersFromFirst(state)) {
-    const unitCount = getPlayerUnitsOnMap(state, p.id);
+    const kaijaCount = p.clanId === 'bear' ? getPlayerWarchiefCount(state, p.id) : 0;
+    const unitCount = Math.max(0, getPlayerUnitsOnMap(state, p.id) - kaijaCount);
     const rawUpkeep = getWinterUpkeep(unitCount);
-    // Bear Clan Ability: -1 Food required in Winter upkeep (min 0)
-    const bearSaved = p.clanId === 'bear' && rawUpkeep.food > 0 ? 1 : 0;
     const upkeep = {
-      food: Math.max(0, rawUpkeep.food - bearSaved),
+      food: rawUpkeep.food,
       wood: rawUpkeep.wood,
     };
     const paidFood = Math.min(p.resources.food, upkeep.food);
@@ -718,11 +753,6 @@ function beginWinter(state: GameState) {
       row.afterWinterFood = p.resources.food;
       row.afterWinterWood = p.resources.wood;
       row.tookUnrest = shortfall > 0;
-      if (bearSaved > 0) {
-        row.clanAbilityNote = row.clanAbilityNote
-          ? `${row.clanAbilityNote} · Bear: -1F Winter`
-          : 'Bear Ability: -1F Winter';
-      }
     }
 
     if (shortfall > 0) {
@@ -745,11 +775,12 @@ function beginWinter(state: GameState) {
     }
   }
 
-  beginCreaturePhase(state);
+  beginEndOfYear(state);
 }
 
 function beginCreaturePhase(state: GameState) {
   state.phase = 'creatures';
+  state.lastYearSummary = { year: state.year, players: [], creaturesMoved: [], creatureMoveEvents: [] };
   for (const c of state.creatures) c.movedThisYear = false;
   state.creaturePhaseQueue = state.creatures.map((c) => c.id);
   if (state.config.creaturesEnabled && state.creaturePhaseQueue.length > 0) {
@@ -826,24 +857,9 @@ function applyCreatureArrival(state: GameState, creatureId: string, destinationI
   const updated = state.territories[c.territoryId];
   if (!updated) return;
 
-  const removedUnits: Array<{ playerId: string; count: number }> = [];
+  const removedUnits = resolveArrival(state, c.id);
   addLog(state, `${def.name} moved into ${updated.name}.`);
   state.lastYearSummary?.creaturesMoved.push(`${def.name} → ${updated.name}`);
-
-  if (def.onEnterRemoveUnits) {
-    for (const pid of Object.keys(updated.units)) {
-      if ((updated.units[pid] ?? 0) > 0) {
-        const lost = removeUnitsFromTerritory(state, updated.id, pid, def.onEnterRemoveUnits);
-        if (lost > 0) {
-          const pl = getPlayer(state, pid);
-          pl.reserveUnits += lost;
-          removedUnits.push({ playerId: pid, count: lost });
-          addLog(state, `${def.name} struck ${pl.name} (-${lost} unit)!`, pid);
-        }
-      }
-    }
-    refreshBoard(state);
-  }
 
   state.lastYearSummary?.creatureMoveEvents?.push({
     creatureId: c.id,
@@ -858,7 +874,7 @@ function applyCreatureArrival(state: GameState, creatureId: string, destinationI
 
 function continueCreaturePhase(state: GameState) {
   if (!state.config.creaturesEnabled) {
-    beginEndOfYear(state);
+    beginHarvest(state);
     return;
   }
 
@@ -875,18 +891,28 @@ function continueCreaturePhase(state: GameState) {
       continue;
     }
 
-    if (pool.length === 1) {
-      applyCreatureArrival(state, cid, pool[0]!);
-      continue;
-    }
-
-    // Creature priorities resolve ties automatically in tabletop play; keep
-    // the board moving and use a stable map-order tie break when priorities
-    // leave multiple legal destinations.
-    applyCreatureArrival(state, cid, [...pool].sort((a, b) => a.localeCompare(b))[0]!);
+    const ranked = pool.map(id => {
+      const t = state.territories[id]!;
+      const buildings = state.buildings.filter(b => b.territoryId === id);
+      const scores = {
+        units: [...Object.values(t.units), ...Object.values(t.warchief)].reduce((a,b) => a+b, 0),
+        buildings: buildings.reduce((n,b) => n + (b.size === 'large' ? 3 : 1), 0),
+        resources: Object.values(territoryYield(state,t).resources).reduce((a,b) => a+b,0),
+      };
+      return { id, scores };
+    });
+    ranked.sort((a,b) => {
+      for (const key of CREATURES[c.kind].movementPriority) {
+        const diff = b.scores[key] - a.scores[key];
+        if (diff) return diff;
+      }
+      return a.id.localeCompare(b.id);
+    });
+    applyCreatureArrival(state, cid, ranked[0]!.id);
+    if (state.activeBattle) return;
   }
 
-  beginEndOfYear(state);
+  beginHarvest(state);
 }
 
 function beginEndOfYear(state: GameState) {
@@ -974,8 +1000,8 @@ export function computeFinalFame(state: GameState, player: PlayerState): number 
 }
 
 function checkVictoryOrAdvanceYear(state: GameState) {
-  // 1. Immediate Domination win: 3 closed territories with >= 1 Large Building
-  const domWinners = state.players.filter((p) => {
+  // The 10-year variant disables domination; it can only end on final Fame.
+  const domWinners = state.config.maxYears === 10 ? [] : state.players.filter((p) => {
     const closedWithLarge = Object.values(state.territories).filter((t) => {
       if (!t.isClosed || t.ownerId !== p.id) return false;
       return state.buildings.some(
@@ -997,11 +1023,10 @@ function checkVictoryOrAdvanceYear(state: GameState) {
     return;
   }
 
-  // 2. End of Final Year (Year 10) -> Fame comparison with official 4-step tie-breaker cascade!
+  // Final-year Fame and its three official tie-breakers.
   if (state.year >= state.config.maxYears) {
     const scored = state.players.map((p) => {
       const fame = computeFinalFame(state, p);
-      const resourcesTotal = p.resources.food + p.resources.wood + p.resources.lore;
       const territoriesControlled = Object.values(state.territories).filter(
         (t) => t.ownerId === p.id,
       ).length;
@@ -1010,7 +1035,6 @@ function checkVictoryOrAdvanceYear(state: GameState) {
       return {
         player: p,
         fame,
-        resourcesTotal,
         territoriesControlled,
         unitsOnMap,
         buildingsOwned,
@@ -1019,7 +1043,6 @@ function checkVictoryOrAdvanceYear(state: GameState) {
 
     const compareScores = (a: (typeof scored)[number], b: (typeof scored)[number]) =>
       b.fame - a.fame ||
-      b.resourcesTotal - a.resourcesTotal ||
       b.territoriesControlled - a.territoriesControlled ||
       b.unitsOnMap - a.unitsOnMap ||
       b.buildingsOwned - a.buildingsOwned;
@@ -1036,7 +1059,7 @@ function checkVictoryOrAdvanceYear(state: GameState) {
     state.pendingPrompt = null;
     addLog(
       state,
-      `Year ${state.config.maxYears} complete! Final standings: ${scored.map((s) => `${s.player.name}: ${s.fame}★ (${s.resourcesTotal}r/${s.territoriesControlled}t/${s.unitsOnMap}u/${s.buildingsOwned}b)`).join(', ')}.`,
+      `Year ${state.config.maxYears} complete! Final standings: ${scored.map((s) => `${s.player.name}: ${s.fame}★ (${s.territoriesControlled}t/${s.unitsOnMap}u/${s.buildingsOwned}b)`).join(', ')}.`,
     );
     return;
   }
@@ -1056,7 +1079,7 @@ function getBuildOptions(state: GameState, playerId: string) {
   }> = [];
 
   for (const t of Object.values(state.territories)) {
-    if (t.ownerId !== playerId) continue;
+    if (t.ownerId !== playerId || hasBear(state, t.id)) continue;
     for (const slot of t.slots) {
       if (slot.buildingId) continue;
       const eligible = BUILDING_LIST.filter((b) => {
@@ -1089,16 +1112,19 @@ function getMovePairs(state: GameState, playerId: string, movementPoints = Numbe
   }> = [];
   for (const t of Object.values(state.territories)) {
     const unitCount = (t.units[playerId] ?? 0) + (t.warchief[playerId] ?? 0);
-    if (unitCount <= 0) continue;
+    if (unitCount <= 0 || hasBear(state, t.id)) continue;
     for (const adj of t.adjacent) {
       if (adj.border === 'impassable') continue;
       // Normal borders cost one Move icon; rough borders cost two.
       if ((adj.border === 'rough' ? 2 : 1) > movementPoints) continue;
+      const owner = state.territories[adj.territoryId]?.ownerId;
+      const maxUnits = owner && owner !== playerId ? t.units[playerId] ?? 0 : unitCount;
+      if (!maxUnits || hostileCreatures(state, adj.territoryId).length > 1) continue;
       pairs.push({
         fromId: t.id,
         toId: adj.territoryId,
         border: adj.border,
-        maxUnits: unitCount,
+        maxUnits,
         destinationRegionKey: adj.destinationRegionKey,
       });
     }
@@ -1151,6 +1177,7 @@ function continueActiveCardQueue(state: GameState, playerId: string) {
           playerId,
           state.regionUnits,
           state.regionWarchief,
+          { blockedSources: new Set(state.creatures.filter(c => c.kind === 'brown_bear').map(c => c.territoryId)) },
         );
         if (v.length > 0) {
           chosenTileId = candidateId;
@@ -1199,6 +1226,7 @@ function continueActiveCardQueue(state: GameState, playerId: string) {
           .filter((t) => t.ownerId === null)
           .map((t) => t.id);
       }
+      validTerritoryIds = validTerritoryIds.filter(id => !hasBear(state,id) && !hostileCreatures(state,id).length);
       if (player.reserveUnits <= 0 || validTerritoryIds.length === 0) {
         addLog(state, `${player.name} cannot recruit right now.`, playerId);
         continue;
@@ -1212,7 +1240,27 @@ function continueActiveCardQueue(state: GameState, playerId: string) {
       return;
     }
 
+    if (action.type === 'scorch') {
+      const targets = new Set<string>();
+      for (const id of getPlayerOccupiedTerritoryIds(state, playerId)) {
+        for (const adj of state.territories[id]!.adjacent) {
+          if (adj.border !== 'impassable' && state.territories[adj.territoryId]?.ownerId !== playerId) targets.add(adj.territoryId);
+        }
+      }
+      if (!targets.size) continue;
+      state.pendingPrompt = { type: 'SCORCH', playerId, targets: [...targets] };
+      return;
+    }
+
+    if (action.type === 'hunt') {
+      const targets = state.creatures.filter(c => (!action.targets || action.targets.includes(c.id)) && CREATURES[c.kind].sharesTerritory && state.territories[c.territoryId]?.ownerId === playerId).map(c => c.id);
+      if (!targets.length) continue;
+      state.pendingPrompt = { type: 'HUNT', playerId, targets };
+      return;
+    }
+
     if (action.type === 'move') {
+      if (state.activeCardQueue[0]?.type !== 'hunt') state.activeCardQueue.unshift({ type: 'hunt', label: 'Challenge creatures' });
       const movesLeft = action.value ?? 1;
       const pairs = getMovePairs(state, playerId, movesLeft);
       if (pairs.length === 0) {
@@ -1272,6 +1320,7 @@ function startBattle(
   defenderId: string | 'creature',
   creatureId?: string,
   reinforcementFromId?: string,
+  creatureAttacks = false,
 ) {
   const t = state.territories[territoryId]!;
   const attackerUnits = t.units[attackerId] ?? 0;
@@ -1287,16 +1336,13 @@ function startBattle(
   } else if (defenderId !== 'creature') {
     defenderUnits = t.units[defenderId] ?? 0;
     defenderWarchief = t.warchief[defenderId] ?? 0;
-    const defPlayer = getPlayer(state, defenderId);
-    // Bear Clan (Kaija, the Armored Bear): +1 Combat Strength when defending with Kaija present!
-    const kaijaDefBonus = defPlayer.clanId === 'bear' && defenderWarchief > 0 ? 1 : 0;
-    defenderBonus = getDefenseBonus(state, territoryId, defenderId) + kaijaDefBonus;
+    defenderBonus = getDefenseBonus(state, territoryId, defenderId);
+    if (getPlayer(state, defenderId).clanId === 'snake' && scorched(state) === territoryId) defenderBonus++;
   }
 
   const attPlayer = getPlayer(state, attackerId);
-  // Wolf Clan Ability: +1 Combat Strength when attacking players or Creatures!
-  const wolfBonus = attPlayer.clanId === 'wolf' ? 1 : 0;
-
+  const snakeBonus = attPlayer.clanId === 'snake' && scorched(state) === territoryId ? 1 : 0;
+  const maxUnits = attackerUnits + (reinforcementFromId ? state.territories[reinforcementFromId]?.units[attackerId] ?? 0 : 0);
   const battle: ActiveBattle = {
     id: `bat_${state.nextEntityId++}`,
     territoryId,
@@ -1305,27 +1351,28 @@ function startBattle(
     creatureId,
     attackerUnits,
     attackerReinforcementFromId: reinforcementFromId,
-    attackerMaxUnits: attackerUnits + (reinforcementFromId ? (state.territories[reinforcementFromId]?.units[attackerId] ?? 0) + (state.territories[reinforcementFromId]?.warchief[attackerId] ?? 0) : 0),
+    attackerMaxUnits: maxUnits,
+    creatureAttacks,
+    resumePlayerId: state.currentPlayerId,
     defenderUnits,
     attackerWarchief,
     defenderWarchief,
     attackerFoodSpent: 0,
     defenderFoodSpent: 0,
-    attackerBonus: wolfBonus,
+    attackerBonus: snakeBonus + (creatureAttacks ? getDefenseBonus(state, territoryId, attackerId) : 0),
     defenderBonus,
     stage: 'attacker_food',
     log: [
-      `Battle triggered! ${attPlayer.name} attacks ${
+      creatureAttacks ? `Fallen Valkyrie attacks ${attPlayer.name}!` : `Battle triggered! ${attPlayer.name} attacks ${
         defenderId === 'creature'
           ? CREATURES[state.creatures.find((c) => c.id === creatureId)!.kind].name
           : getPlayer(state, defenderId).name
-      }${wolfBonus > 0 ? ' (Wolf Ability: +1 STR!)' : ''}.`,
+      }.`,
     ],
   };
 
   state.activeBattle = battle;
   const att = getPlayer(state, attackerId);
-  const maxUnits = attackerUnits + (reinforcementFromId ? (state.territories[reinforcementFromId]?.units[attackerId] ?? 0) + (state.territories[reinforcementFromId]?.warchief[attackerId] ?? 0) : 0);
   const maxFood = Math.min(att.resources.food, maxUnits + attackerWarchief);
   state.pendingPrompt = {
     type: 'COMBAT_FOOD',
@@ -1347,16 +1394,16 @@ function rollCombatDie(state: GameState): DieFace {
 
 function advanceBattleAfterAttackerChoice(state: GameState) {
   const b = state.activeBattle!;
-  const face = rollCombatDie(state);
+  const face = b.defenderDieFace ?? rollCombatDie(state);
   b.defenderDieFace = face;
   if (b.defenderId === 'creature') {
     const cr = state.creatures.find((c) => c.id === b.creatureId);
     const cname = cr ? CREATURES[cr.kind].name : 'Creature';
     b.log.push(`${cname} rolled: ${face.label}.`);
-    // Official IRL rule: creatures roll 1 die; hybrid faces resolve aggressively in creature's favor!
+    // Creatures always take the axe on a hybrid face.
     if (face.hybrid) {
-      b.defenderDieChoice = b.attackerUnits > 1 ? { axes: 0, skulls: 1 } : { axes: 1, skulls: 0 };
-      b.log.push(`${cname} chose ${b.defenderDieChoice.skulls ? '1 Skull (-1 unit)' : '1 Axe (+1 STR)'}.`);
+      b.defenderDieChoice = { axes: 1, skulls: 0 };
+      b.log.push(`${cname} chose 1 Axe (+1 STR).`);
     } else {
       b.defenderDieChoice = { axes: face.axes, skulls: face.skulls };
     }
@@ -1401,7 +1448,7 @@ function getValidRetreatTerritories(
     if (adj.border === 'impassable') continue;
     const nt = state.territories[adj.territoryId];
     if (!nt) continue;
-    if (nt.creatureId) continue;
+    if (hostileCreatures(state, nt.id).length) continue;
     const enemyPresent =
       Object.keys(nt.units).some((pid) => pid !== playerId && (nt.units[pid] ?? 0) > 0) ||
       Object.keys(nt.warchief).some((pid) => pid !== playerId && (nt.warchief[pid] ?? 0) > 0);
@@ -1427,13 +1474,11 @@ function resolveBattleOutcome(state: GameState) {
   let defLost = 0;
   if (defSkulls > 0) {
     attLost = removeUnitsFromTerritory(state, b.territoryId, b.attackerId, defSkulls);
-    att.reserveUnits += attLost;
     b.log.push(`${att.name} lost ${attLost} unit(s) to Skull casualties.`);
   }
   if (b.defenderId !== 'creature' && attSkulls > 0) {
     const def = getPlayer(state, b.defenderId);
     defLost = removeUnitsFromTerritory(state, b.territoryId, b.defenderId, attSkulls);
-    def.reserveUnits += defLost;
     b.log.push(`${def.name} lost ${defLost} unit(s) to Skull casualties.`);
   }
   b.attackerUnitsLost = attLost;
@@ -1493,7 +1538,7 @@ function resolveBattleOutcome(state: GameState) {
   }
 
   // Official rulebook: TIES GO TO THE DEFENDER!
-  const attackerWins = b.attackerTotal > b.defenderTotal;
+  const attackerWins = b.attackerTotal > b.defenderTotal || (b.creatureAttacks === true && b.attackerTotal === b.defenderTotal);
   b.winner = attackerWins ? 'attacker' : b.defenderId === 'creature' ? 'creature' : 'defender';
 
   if (b.defenderId === 'creature' && attackerWins) {
@@ -1502,6 +1547,7 @@ function resolveBattleOutcome(state: GameState) {
       const cr = state.creatures[crIdx]!;
       const cdef = CREATURES[cr.kind];
       state.creatures.splice(crIdx, 1);
+      (state.creatureDiscardPile ??= []).push(cr.kind);
       att.fame += cdef.fameReward;
       if (cdef.resourceReward) {
         att.resources.food += cdef.resourceReward.food ?? 0;
@@ -1516,7 +1562,11 @@ function resolveBattleOutcome(state: GameState) {
     return;
   }
 
-  // Loser must retreat surviving units across normal borders only
+  if (b.defenderId === 'creature' && !hostileCreatures(state,t.id).length) {
+    finishBattle(state);
+    return;
+  }
+
   const loserId = attackerWins ? (b.defenderId as string) : b.attackerId;
   const surviving =
     (t.units[loserId] ?? 0) + (t.warchief[loserId] ?? 0);
@@ -1524,18 +1574,12 @@ function resolveBattleOutcome(state: GameState) {
 
   if (attackerWins && b.defenderId !== 'creature') {
     transferBuildingsOwnership(state, b.territoryId, b.attackerId);
-    // Snake Clan Ability: +1 Fame when winning an attack against another player!
-    if (att.clanId === 'snake') {
-      att.fame += 1;
-      addLog(state, `${att.name} triggered Snake Ability (+1 Fame for winning an attack)!`, att.id);
-    }
   }
 
   if (retreatOptions.length === 0) {
     const lost = removeUnitsFromTerritory(state, b.territoryId, loserId, surviving);
-    getPlayer(state, loserId).reserveUnits += lost;
     refreshBoard(state);
-    b.log.push(`${getPlayer(state, loserId).name} had no legal normal-border retreat: lost ${lost} unit(s).`);
+    b.log.push(`${getPlayer(state, loserId).name} had no legal retreat: lost ${lost} unit(s).`);
     addLog(state, b.log[b.log.length - 1]!, loserId);
     b.stage = 'resolved';
     finishBattle(state);
@@ -1570,7 +1614,7 @@ function executeRetreat(
   const toT = state.territories[toId]!;
   const units = fromT.units[playerId] ?? 0;
   const chiefs = fromT.warchief[playerId] ?? 0;
-  removeUnitsFromTerritory(state, fromId, playerId, units + chiefs);
+  removeUnitsDetailed(state, fromId, playerId, units + chiefs);
   const destRk = toT.memberRegions[0]!;
   if (units > 0) addUnitsToRegion(state, destRk, playerId, units, false);
   if (chiefs > 0) addUnitsToRegion(state, destRk, playerId, chiefs, true);
@@ -1581,6 +1625,11 @@ function executeRetreat(
 function finishBattle(state: GameState) {
   const b = state.activeBattle!;
   b.stage = 'resolved';
+  if (b.winner === 'attacker' && !b.creatureAttacks) {
+    const player = getPlayer(state, b.attackerId);
+    if (player.clanId === 'wolf') player.resources.food++;
+    if (player.clanId === 'stag' && b.defenderId !== 'creature') player.fame++;
+  }
   // Keep battle visible with both dice, clash cloud & winner banner until acknowledged!
   state.pendingPrompt = {
     type: 'BATTLE_RESULT',
@@ -1606,6 +1655,33 @@ export function dispatchCommand(currentState: GameState, command: GameCommand): 
     }
 
     switch (prompt.type) {
+      case 'RAID': {
+        state.pendingPrompt = null;
+        if (command.type === 'SKIP_ACTION') collectHarvest(state);
+        else if (command.type === 'RAID' && prompt.targets.includes(command.target)) {
+          collectHarvest(state, { ownerId: prompt.ownerId, resource: command.target });
+        } else throw new Error('Invalid harvest choice.');
+        return state;
+      }
+      case 'HUNT':
+      case 'SCORCH': {
+        state.pendingPrompt = null;
+        if (command.type !== 'SKIP_ACTION') {
+          if (command.type !== prompt.type || !prompt.targets.includes(command.target)) throw new Error('Invalid target.');
+          if (command.type === 'HUNT') {
+            const c = state.creatures.find(c => c.id === command.target)!;
+            const targets = prompt.targets.filter(id => state.creatures.find(x => x.id === id)?.territoryId !== c.territoryId);
+            if (targets.length) state.activeCardQueue.unshift({ type: 'hunt', label: 'Challenge creatures', targets });
+            startBattle(state, c.territoryId, command.playerId, 'creature', c.id);
+            return state;
+          }
+          const t = state.territories[command.target]!;
+          getPlayer(state, command.playerId).scorchedRegionKey = t.memberRegions[0];
+          addLog(state, `Scorched Earth marked ${t.name}.`, command.playerId);
+        }
+        continueActiveCardQueue(state, command.playerId);
+        return state;
+      }
       case 'SETUP_PLACE_TILE': {
         if (command.type !== 'SETUP_PLACE_TILE') throw new Error('Expected SETUP_PLACE_TILE command.');
         const isLegal = prompt.validPlacements.some(
@@ -1649,7 +1725,7 @@ export function dispatchCommand(currentState: GameState, command: GameCommand): 
           const t = state.territories[tid];
           if (!t) return false;
           const occupied = Object.values(t.units).some((n) => n > 0);
-          return !occupied && !t.creatureId;
+          return !occupied;
         });
         // Check all empty territories anywhere, or fallback to neutral/non-enemy territories
         const emptyAnywhere = Object.values(state.territories)
@@ -1706,40 +1782,32 @@ export function dispatchCommand(currentState: GameState, command: GameCommand): 
         if (!isLegal) throw new Error('Illegal tile placement.');
 
         const placedIdx = state.placedTiles.length;
-        const prevClosedCount = Object.values(state.territories).filter((t) => t.isClosed).length;
         const placement: PlacedTile = command.placement;
         state.placedTiles.push(placement);
         refreshBoard(state);
-        const newClosedCount = Object.values(state.territories).filter((t) => t.isClosed).length;
-
         const explorer = getPlayer(state, command.playerId);
         const def = TILES[placement.tileId]!;
-        addLog(
-          state,
-          `${explorer.name} explored ${def.name}.`,
-          command.playerId,
-        );
-
-        // Raven Clan Ability: +1 Wood on Explore
-        if (explorer.clanId === 'raven') {
-          explorer.resources.wood += 1;
-          addLog(state, `${explorer.name} triggered Raven Ability (+1 Wood)!`, explorer.id);
-        }
-        // Stag Clan Ability: +1 Fame whenever closing a territory during Explore
-        if (explorer.clanId === 'stag' && newClosedCount > prevClosedCount) {
-          explorer.fame += 1;
-          addLog(state, `${explorer.name} triggered Stag Ability (+1 Fame for closing a territory)!`, explorer.id);
-        }
-
-        // Spawn creature if the explored tile contains a Den!
-        for (const r of def.regions) {
-          if (r.den) {
-            spawnCreatureOnDen(state, regionKey(placement.tileId, placedIdx, r.id));
+        addLog(state, `${explorer.name} explored ${def.name}.`, explorer.id);
+        const keys = new Set(def.regions.map(r => regionKey(placement.tileId, placedIdx, r.id)));
+        const closed = Object.values(state.territories).filter(t => t.isClosed && t.memberRegions.some(k => keys.has(k)));
+        if (!closed.length && explorer.clanId === 'boar') explorer.resources.lore++;
+        for (const t of closed.filter(t => t.ownerId === explorer.id)) {
+          if (explorer.clanId === 'stag') explorer.fame++;
+          if (explorer.clanId === 'raven') {
+            const { resources } = territoryYield(state, t);
+            for (const key of ['food','wood','lore'] as const) explorer.resources[key] += resources[key];
           }
         }
 
         state.pendingPrompt = null;
-        continueActiveCardQueue(state, command.playerId);
+        // Explore spawns activate their printed arrival effect immediately.
+        for (const r of def.regions) {
+          if (r.den) {
+            spawnCreatureOnDen(state, regionKey(placement.tileId, placedIdx, r.id), true);
+          }
+        }
+
+        if (!state.activeBattle) continueActiveCardQueue(state, command.playerId);
         return state;
       }
 
@@ -1774,7 +1842,7 @@ export function dispatchCommand(currentState: GameState, command: GameCommand): 
           state.pendingPrompt = {
             ...prompt,
             amount: left,
-            validTerritoryIds: getPlayerOccupiedTerritoryIds(state, player.id),
+            validTerritoryIds: getPlayerOccupiedTerritoryIds(state, player.id).filter(id => !hasBear(state,id)),
           };
           return state;
         }
@@ -1811,7 +1879,7 @@ export function dispatchCommand(currentState: GameState, command: GameCommand): 
         const enemyPlayer = Object.keys({ ...updatedTo.units, ...updatedTo.warchief }).find(
           (pid) => pid !== command.playerId && ((updatedTo.units[pid] ?? 0) > 0 || (updatedTo.warchief[pid] ?? 0) > 0),
         );
-        const creatureId = updatedTo.creatureId;
+        const creatureId = hostileCreatures(state,updatedTo.id)[0]?.id;
 
         addLog(state, `${getPlayer(state, command.playerId).name} moved ${moved} unit(s).`, command.playerId);
 
@@ -1864,6 +1932,11 @@ export function dispatchCommand(currentState: GameState, command: GameCommand): 
           regionKey: opt.regionKey,
           size: bdef.size,
         });
+        if (player.clanId === 'goat') {
+          const food = bdef.size === 'large' ? 2 : 1;
+          player.resources.food += food;
+          addLog(state, `${player.name} triggered Goat Ability (+${food} Food for building).`, player.id);
+        }
         refreshBoard(state);
         // Immediate feedback + bonus draw if building increases hand size (Longhouse / Menhir)!
         if (bdef.handSizeBonus) {
@@ -1924,7 +1997,7 @@ export function dispatchCommand(currentState: GameState, command: GameCommand): 
           b.log.push(`${pl.name} spent ${food} Food for +${food} Strength.`);
         }
 
-        // Attacker rolls first!
+        if (b.creatureAttacks) b.defenderDieFace = rollCombatDie(state);
         const face = rollCombatDie(state);
         b.attackerDieFace = face;
         const att = getPlayer(state, b.attackerId);
@@ -1978,11 +2051,12 @@ export function dispatchCommand(currentState: GameState, command: GameCommand): 
 
       case 'BATTLE_RESULT': {
         if (command.type !== 'DISMISS_BATTLE') throw new Error('Expected DISMISS_BATTLE command.');
-        const attackerId = state.activeBattle?.attackerId ?? command.playerId;
+        const attackerId = state.activeBattle?.resumePlayerId ?? command.playerId;
         state.activeBattle = null;
         state.pendingPrompt = null;
         state.currentPlayerId = attackerId;
-        continueActiveCardQueue(state, attackerId);
+        if (state.phase === 'creatures') continueCreaturePhase(state);
+        else continueActiveCardQueue(state, attackerId);
         return state;
       }
 
@@ -2090,7 +2164,7 @@ export function dispatchCommand(currentState: GameState, command: GameCommand): 
     }
     const [culled] = player.hand.splice(command.cardIndex, 1);
     player.resources.lore -= 2;
-    drawCards(state, player, 1);
+    drawCards(state, player, 2);
     addLog(state, `${player.name} spent 2 Stone to permanently cull ${CARDS[culled!]?.name ?? culled}.`, player.id);
     return state;
   }
@@ -2126,6 +2200,7 @@ export function dispatchCommand(currentState: GameState, command: GameCommand): 
   }
 
   if (command.type === 'PLAY_CARD') {
+    if (player.hand[command.cardIndex] === 'unrest') throw new Error('Unrest cannot be played.');
     if (command.cardIndex < 0 || command.cardIndex >= player.hand.length) {
       throw new Error('Invalid card index.');
     }
@@ -2135,6 +2210,10 @@ export function dispatchCommand(currentState: GameState, command: GameCommand): 
     addLog(state, `${player.name} played ${card.name}.`, player.id);
 
     state.activeCardQueue = [...card.actions];
+    if (player.clanId === 'snake' && card.deck === 'clan') {
+      state.activeCardQueue.unshift({ type: 'scorch', label: 'Scorched Earth' });
+      if (card.id === 'clan_snake') state.activeCardQueue.push({ type: 'scorch', label: 'Scorched Earth' });
+    }
     continueActiveCardQueue(state, player.id);
     return state;
   }
@@ -2178,6 +2257,7 @@ export function projectStateForPlayer(state: GameState, viewerId: string): Proje
     firstPlayerId: state.firstPlayerId,
     firstToPassId: state.firstToPassId,
     currentPlayerId: state.currentPlayerId,
+    maxYears: state.config.maxYears,
     youId: viewer.id,
     yourHand: [...viewer.hand],
     yourDrawPileCount: viewer.drawPile.length,
@@ -2188,7 +2268,7 @@ export function projectStateForPlayer(state: GameState, viewerId: string): Proje
       name: p.name,
       clanId: p.clanId,
       resources: { ...p.resources },
-      fame: p.fame,
+      fame: state.winReason === 'fame' ? computeFinalFame(state, p) : p.fame,
       reserveUnits: p.reserveUnits,
       handCount: p.hand.length,
       drawPileCount: p.drawPile.length,
@@ -2206,6 +2286,7 @@ export function projectStateForPlayer(state: GameState, viewerId: string): Proje
     regionWarchief: clone(state.regionWarchief),
     buildings: clone(state.buildings),
     creatures: clone(state.creatures),
+    scorchedTerritoryId: scorched(state),
     creatureDeckCount: state.creatureDeck.length,
     marketCards: [...state.marketCards],
     activeBattle: state.activeBattle ? clone(state.activeBattle) : null,

@@ -58,9 +58,9 @@ export function YearSummaryModal({
         ? [{ kind: 'creatures' as const, creatureIdx: 0 }]
         : [];
   const steps: Array<{ kind: StepKind; playerIdx?: number; creatureIdx?: number }> = [
+    ...creatureSteps,
     ...summary.players.map((_, i) => ({ kind: 'harvest' as const, playerIdx: i })),
     ...summary.players.map((_, i) => ({ kind: 'winter' as const, playerIdx: i })),
-    ...creatureSteps,
   ];
 
   const safeStepIdx = Math.min(stepIdx, Math.max(0, steps.length - 1));
@@ -99,15 +99,12 @@ export function YearSummaryModal({
         {summary.players.map((row, pIdx) => {
           const harvestReached =
             cur.kind === 'winter' ||
-            cur.kind === 'creatures' ||
             (cur.kind === 'harvest' && (cur.playerIdx ?? 0) >= pIdx);
           const winterReached =
-            cur.kind === 'creatures' ||
             (cur.kind === 'winter' && (cur.playerIdx ?? 0) >= pIdx);
           const hasAnyGain =
             row.harvestFood > 0 || row.harvestWood > 0 || row.harvestLore > 0 || row.harvestFame > 0;
           const isFreeUpkeep = !row.tookUnrest && row.paidFood === 0 && row.paidWood === 0;
-          const bearSavedWinter = Boolean(row.clanAbilityNote?.includes('Bear') && row.unitsAtWinter >= 4);
           const clanColor = CLANS[row.clanId].color;
 
           return (
@@ -151,7 +148,7 @@ export function YearSummaryModal({
                       </span>
                     ) : isFreeUpkeep ? (
                       <span className="ys-text-ok">
-                        <span className="ys-inline">{row.unitsAtWinter} <SwordsIcon size={13} /></span> · {bearSavedWinter ? <span className="ys-inline">Bear saved 1 <FoodIcon size={12} /> → 0 upkeep</span> : 'No upkeep'}
+                        <span className="ys-inline">{row.unitsAtWinter} <SwordsIcon size={13} /></span> · No upkeep
                       </span>
                     ) : (
                       <span className="ys-text-plain">

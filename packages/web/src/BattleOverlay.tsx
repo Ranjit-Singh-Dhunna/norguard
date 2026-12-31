@@ -72,10 +72,10 @@ export function BattleOverlay({
   const previewAttackerUnits = isEditingAtk
     ? Math.max(battle.attackerUnits, Math.min(prompt.maxUnits ?? battle.attackerUnits, combatUnits))
     : battle.attackerUnits;
-  const attackerFoodLimit = isEditingAtk ? Math.min(prompt.maxFood, previewAttackerUnits) : prompt?.type === 'COMBAT_FOOD' ? prompt.maxFood : 0;
+  const attackerFoodLimit = isEditingAtk ? Math.min(prompt.maxFood, previewAttackerUnits + battle.attackerWarchief) : prompt?.type === 'COMBAT_FOOD' ? prompt.maxFood : 0;
   const updateArmyCount = (next: number) => {
     setCombatUnits(next);
-    setCombatFood(Math.min(combatFood, next));
+    setCombatFood(Math.min(combatFood, next + battle.attackerWarchief));
   };
   const previewAtkFood = isEditingAtk ? combatFood : battle.attackerFoodSpent;
   const previewDefFood = isEditingDef ? combatFood : battle.defenderFoodSpent;
@@ -173,7 +173,7 @@ export function BattleOverlay({
           <div className="ng-combatant-head">
             <span className="ng-combatant-pip" style={{ background: attClan.color }} />
             <span className="ng-combatant-name">{att.name}</span>
-            <span className="ng-role-tag atk">ATK</span>
+            <span className="ng-role-tag atk">{battle.creatureAttacks ? 'DEF' : 'ATK'}</span>
           </div>
 
           <DiceRoller3D
@@ -291,7 +291,7 @@ export function BattleOverlay({
           <div className="ng-combatant-head">
             <span className="ng-combatant-pip" style={{ background: defColor }} />
             <span className="ng-combatant-name">{defName}</span>
-            <span className="ng-role-tag def">DEF</span>
+            <span className="ng-role-tag def">{battle.creatureAttacks ? 'ATK' : 'DEF'}</span>
           </div>
 
           <DiceRoller3D
@@ -430,8 +430,8 @@ export function BattleOverlay({
               type="range"
               className="ng-range"
               min={0}
-              max={Math.min(prompt.maxFood, prompt.role === 'attacker' ? Math.max(battle.attackerUnits, Math.min(prompt.maxUnits ?? battle.attackerUnits, combatUnits)) : prompt.maxFood)}
-              value={Math.min(combatFood, prompt.role === 'attacker' ? Math.max(battle.attackerUnits, Math.min(prompt.maxUnits ?? battle.attackerUnits, combatUnits)) : prompt.maxFood)}
+              max={attackerFoodLimit}
+              value={Math.min(combatFood, attackerFoodLimit)}
               onChange={(e) => setCombatFood(Number(e.target.value))}
             />
             <button
@@ -447,7 +447,7 @@ export function BattleOverlay({
               <FoodIcon size={15} />
               <b>+{combatFood}</b>
             </span>
-            <button className="primary ng-cta" onClick={() => onCommitFood(Math.min(combatFood, prompt.role === 'attacker' ? combatUnits : prompt.maxFood), combatUnits)}>
+            <button className="primary ng-cta" onClick={() => onCommitFood(Math.min(combatFood, attackerFoodLimit), combatUnits)}>
               Commit
             </button>
           </div>
