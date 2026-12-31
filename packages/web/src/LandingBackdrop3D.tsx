@@ -94,9 +94,14 @@ export function LandingBackdrop3D() {
     let rafId = 0;
     let frameIdx = 0;
 
-    const animate = () => {
+    let lastFrameAt = 0;
+
+    const animate = (nowMs = 0) => {
       rafId = requestAnimationFrame(animate);
       if (document.hidden) return;
+      // Cap at ~60 FPS on 120Hz ProMotion displays (cuts GPU/power/heat in half!)
+      if (nowMs - lastFrameAt < 15.5) return;
+      lastFrameAt = nowMs;
       frameIdx++;
       const dt = Math.min(clock.getDelta(), 0.05);
       const t = clock.elapsedTime;
@@ -114,11 +119,7 @@ export function LandingBackdrop3D() {
       camera.lookAt(Math.sin(t * 0.05) * 1.8, 0, 1.5);
       camera.updateMatrixWorld();
 
-      // Update planar reflection every 10th frame (~6Hz — soft water ripples keep it seamless!)
-      if (frameIdx % 10 === 1) {
-        water.renderPlanarReflection(renderer, scene, camera, 0, [volumetric.group]);
-      }
-
+      // Smooth sky/horizon Fresnel water — zero 2nd scene render pass!
       renderer.render(scene, camera);
     };
     animate();

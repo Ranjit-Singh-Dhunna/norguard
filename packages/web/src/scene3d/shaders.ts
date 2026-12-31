@@ -253,8 +253,8 @@ export function createNordicWater(): {
   maskTex.magFilter = THREE.LinearFilter;
   maskTex.wrapS = maskTex.wrapT = THREE.ClampToEdgeWrapping;
 
-  // Compact 8-bit reflection target (4 bytes/px vs 8 bytes/px HalfFloat — 8x less initial VRAM!)
-  const reflectRT = new THREE.WebGLRenderTarget(256, 256, {
+  // Tiny placeholder texture (analytical sky/horizon Fresnel replaces the heavy 2nd scene pass!)
+  const reflectRT = new THREE.WebGLRenderTarget(4, 4, {
     minFilter: THREE.LinearFilter,
     magFilter: THREE.LinearFilter,
     type: THREE.UnsignedByteType,
@@ -429,20 +429,12 @@ export function createNordicWater(): {
         float wavelet = smoothstep(0.75, 0.88, glintNoise * (0.68 + crest * 0.65));
         waterCol = mix(waterCol, uFoamColor, wavelet * 0.14 * (1.0 - prox * 0.5));
 
-        // Single bilinear-filtered planar reflection sample (LinearFilter already smooths it — 5x fewer fetches!)
+        // Smooth analytical sky/horizon Fresnel reflection (no 2nd full-scene WebGL render pass!)
         float fresnel = pow(1.0 - max(dot(N, V), 0.0), 2.8);
-        vec2 rUv = vReflectUv.xy / max(vReflectUv.w, 0.0001);
-        vec2 distort = (N.xz + vec2(n1 - 0.5, n2 - 0.5) * 0.18) * 0.026;
-        vec2 sampleUv = clamp(rUv + distort, 0.005, 0.995);
-        vec3 reflCol = min(texture2D(uReflectionMap, sampleUv).rgb, vec3(0.9));
         float dist = length(vWorldPos - cameraPosition);
-        float uvSafe = smoothstep(0.01, 0.07, rUv.x) * smoothstep(0.99, 0.93, rUv.x)
-                     * smoothstep(0.01, 0.07, rUv.y) * smoothstep(0.99, 0.93, rUv.y);
-        float reflectMix = clamp((0.04 + fresnel * 0.14) * (uReflectStrength / 0.13), 0.0, 0.16) * uvSafe;
-        waterCol = mix(waterCol, reflCol, reflectMix * (1.0 - prox * 0.25));
 
-        // Soft sky horizon Fresnel lift on grazing angles
-        waterCol = mix(waterCol, uSkyHorizonColor * 0.88, fresnel * 0.18);
+        // Soft sky horizon Fresnel lift on grazing angles (keeps exact calm Nordic fjord look!)
+        waterCol = mix(waterCol, uSkyHorizonColor * 0.9, fresnel * 0.28);
 
         // Smooth circular sunlit shimmer on waves (NO square specular patches!)
         vec3 H = normalize(L + V);
@@ -478,96 +470,16 @@ export function createNordicWater(): {
   mesh.receiveShadow = false;
   mesh.name = 'nordic-ocean';
 
-  const setReflectionSize = (width: number, height: number) => {
-    const rw = Math.max(256, Math.min(384, Math.floor(width * 0.28)));
-    const rh = Math.max(256, Math.min(384, Math.floor(height * 0.28)));
-    if (reflectRT.width !== rw || reflectRT.height !== rh) {
-      reflectRT.setSize(rw, rh);
-    }
-  };
+  const setReflectionSize = (_width: number, _height: number) => {};
 
-  /** Renders mirrored world into `reflectRT` using an oblique near clip plane at `y = waterY` */
+  // No-op: analytical horizon Fresnel replaces the expensive 2nd scene pass!
   const renderPlanarReflection = (
-    renderer: THREE.WebGLRenderer,
-    scene: THREE.Scene,
-    camera: THREE.PerspectiveCamera,
-    waterY: number,
-    hideDuringPass: THREE.Object3D[] = [],
-  ) => {
-    cameraWorldPos.setFromMatrixPosition(camera.matrixWorld);
-    if (cameraWorldPos.y <= waterY + 0.05) return;
-
-    reflectOrigin.set(cameraWorldPos.x, waterY, cameraWorldPos.z);
-    viewVec.subVectors(reflectOrigin, cameraWorldPos);
-    viewVec.reflect(reflectNormal).negate().add(reflectOrigin);
-
-    rotationMatrix.extractRotation(camera.matrixWorld);
-    lookAtPos.set(0, 0, -1).applyMatrix4(rotationMatrix).add(cameraWorldPos);
-    targetVec.subVectors(reflectOrigin, lookAtPos);
-    targetVec.reflect(reflectNormal).negate().add(reflectOrigin);
-
-    virtualCamera.position.copy(viewVec);
-    virtualCamera.up.set(0, 1, 0).applyMatrix4(rotationMatrix).reflect(reflectNormal);
-    virtualCamera.lookAt(targetVec);
-    virtualCamera.near = camera.near;
-    virtualCamera.far = camera.far;
-    virtualCamera.fov = camera.fov;
-    virtualCamera.aspect = camera.aspect;
-    virtualCamera.updateMatrixWorld();
-    virtualCamera.projectionMatrix.copy(camera.projectionMatrix);
-
-    // Build clip-space texture projection matrix directly from world space
-    textureMatrix.set(
-      0.5, 0.0, 0.0, 0.5,
-      0.0, 0.5, 0.0, 0.5,
-      0.0, 0.0, 0.5, 0.5,
-      0.0, 0.0, 0.0, 1.0,
-    );
-    textureMatrix.multiply(virtualCamera.projectionMatrix);
-    textureMatrix.multiply(virtualCamera.matrixWorldInverse);
-
-    // Oblique near-plane clipping (Lengyel) so geometry submerged below waterY never bleeds into reflection!
-    // Push oblique near-plane slightly below waterY so shoreline reflections never clip diagonally
-    reflectorPlane.setFromNormalAndCoplanarPoint(reflectNormal, new THREE.Vector3(reflectOrigin.x, waterY - 0.02, reflectOrigin.z));
-    reflectorPlane.applyMatrix4(virtualCamera.matrixWorldInverse);
-    clipPlane.set(
-      reflectorPlane.normal.x,
-      reflectorPlane.normal.y,
-      reflectorPlane.normal.z,
-      reflectorPlane.constant,
-    );
-    const proj = virtualCamera.projectionMatrix;
-    qVec.x = (Math.sign(clipPlane.x) + proj.elements[8]!) / proj.elements[0]!;
-    qVec.y = (Math.sign(clipPlane.y) + proj.elements[9]!) / proj.elements[5]!;
-    qVec.z = -1.0;
-    qVec.w = (1.0 + proj.elements[10]!) / proj.elements[14]!;
-    clipPlane.multiplyScalar(2.0 / clipPlane.dot(qVec));
-    proj.elements[2] = clipPlane.x;
-    proj.elements[6] = clipPlane.y;
-    proj.elements[10] = clipPlane.z + 1.0;
-    proj.elements[14] = clipPlane.w;
-
-    const prevVis = mesh.visible;
-    const savedVis = hideDuringPass.map((o) => o.visible);
-    mesh.visible = false;
-    hideDuringPass.forEach((o) => (o.visible = false));
-
-    const prevTarget = renderer.getRenderTarget();
-    const prevXr = renderer.xr.enabled;
-    const prevShadowAuto = renderer.shadowMap.autoUpdate;
-    renderer.xr.enabled = false;
-    renderer.shadowMap.autoUpdate = false;
-    renderer.setRenderTarget(reflectRT);
-    renderer.state.buffers.depth.setMask(true);
-    renderer.clear();
-    renderer.render(scene, virtualCamera);
-    renderer.setRenderTarget(prevTarget);
-    renderer.xr.enabled = prevXr;
-    renderer.shadowMap.autoUpdate = prevShadowAuto;
-
-    mesh.visible = prevVis;
-    hideDuringPass.forEach((o, i) => (o.visible = savedVis[i]!));
-  };
+    _renderer: THREE.WebGLRenderer,
+    _scene: THREE.Scene,
+    _camera: THREE.PerspectiveCamera,
+    _waterY: number,
+    _hideDuringPass: THREE.Object3D[] = [],
+  ) => {};
 
   const dispose = () => {
     reflectRT.dispose();

@@ -97,140 +97,101 @@ function buildSculptedBoughTier(
   return geo;
 }
 
+let sharedPineTrunkGeo: THREE.CylinderGeometry | null = null;
+let sharedPineTierGeos: THREE.BufferGeometry[] | null = null;
+let sharedPineCapGeos: THREE.BufferGeometry[] | null = null;
+let sharedBirchTrunkGeo: THREE.CylinderGeometry | null = null;
+let sharedBirchPuffGeo: THREE.BufferGeometry | null = null;
+
 /**
- * Sculpted Volumetric Fractal Nordic Spruce Tree:
- * - Flared gnarled roots & curved bark-mapped trunk
- * - 5 staggered rotated sculpted conifer bough tiers with notched drooping silhouettes
- * - Subtle branch wood visible underneath & optional crisp snow caps on upper whorls!
+ * Shared-geometry Sculpted Nordic Spruce Tree:
+ * Reuses 1 trunk + 4 sculpted bough whorls across ALL distant mountains/islands
+ * (~12 draw calls/tree -> 5 shared-geometry draw calls/tree, zero TubeGeometry roots!).
  */
 export function buildFractalPine(seed: number, scale = 1.0, snowDusted = false): THREE.Group {
   const g = new THREE.Group();
   const barkMat = getBarkMat();
   const { greens, snow } = getPineMats();
 
-  const trunkH = 1.15 + seeded(seed * 3.1) * 0.22;
-  const trunk = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.055, 0.13, trunkH, 7, 3),
-    barkMat,
-  );
-  const tPos = trunk.geometry.attributes.position!;
-  const leanX = (seeded(seed * 5.7) - 0.5) * 0.07;
-  const leanZ = (seeded(seed * 8.3) - 0.5) * 0.07;
-  for (let i = 0; i < tPos.count; i++) {
-    const u = (tPos.getY(i) + trunkH / 2) / trunkH;
-    tPos.setX(i, tPos.getX(i) + leanX * u * u);
-    tPos.setZ(i, tPos.getZ(i) + leanZ * u * u);
+  if (!sharedPineTrunkGeo) {
+    sharedPineTrunkGeo = new THREE.CylinderGeometry(0.055, 0.13, 1.18, 6, 1);
+    const tierSpecs = [
+      { r: 0.64, h: 0.58, lobes: 6 },
+      { r: 0.52, h: 0.54, lobes: 6 },
+      { r: 0.40, h: 0.50, lobes: 5 },
+      { r: 0.25, h: 0.46, lobes: 5 },
+    ];
+    sharedPineTierGeos = tierSpecs.map((t, i) => buildSculptedBoughTier(t.r, t.h, t.lobes, 101 + i * 31));
+    sharedPineCapGeos = tierSpecs.map((t, i) => buildSculptedBoughTier(t.r * 0.84, t.h * 0.5, t.lobes, 209 + i * 19));
   }
-  trunk.geometry.computeVertexNormals();
-  trunk.position.y = trunkH * 0.5;
-  trunk.castShadow = true;
-  trunk.receiveShadow = true;
+
+  const trunk = new THREE.Mesh(sharedPineTrunkGeo, barkMat);
+  trunk.position.y = 0.59;
+  trunk.castShadow = false;
+  trunk.receiveShadow = false;
   g.add(trunk);
 
-  // Flared surface roots gripping the Nordic soil
-  for (let r = 0; r < 4; r++) {
-    const a = (r / 4) * Math.PI * 2 + seeded(seed + r * 5) * 0.45;
-    const rootCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(0, 0.16, 0),
-      new THREE.Vector3(Math.cos(a) * 0.14, 0.08, Math.sin(a) * 0.14),
-      new THREE.Vector3(Math.cos(a) * 0.24, 0.01, Math.sin(a) * 0.24),
-    ]);
-    const rootMesh = new THREE.Mesh(new THREE.TubeGeometry(rootCurve, 5, 0.036, 5, false), barkMat);
-    rootMesh.castShadow = true;
-    g.add(rootMesh);
-  }
-
-  // 5 staggered sculpted scalloped conifer bough tiers
-  const tiers = [
-    { y: 0.62, r: 0.64, h: 0.56, lobes: 7, matIdx: 0 },
-    { y: 0.94, r: 0.54, h: 0.52, lobes: 7, matIdx: 1 },
-    { y: 1.24, r: 0.44, h: 0.48, lobes: 6, matIdx: 1 },
-    { y: 1.52, r: 0.34, h: 0.44, lobes: 6, matIdx: 2 },
-    { y: 1.78, r: 0.22, h: 0.42, lobes: 5, matIdx: 2 },
-  ];
-
-  tiers.forEach((t, ti) => {
-    const geo = buildSculptedBoughTier(t.r, t.h, t.lobes, seed * 17 + ti * 31);
-    const u = Math.min(1, t.y / 1.9);
-    const m = new THREE.Mesh(geo, greens[t.matIdx]!);
-    m.position.set(leanX * u * u, t.y, leanZ * u * u);
-    m.rotation.y = ti * 0.58 + seeded(seed + ti * 13) * 0.4;
-    m.castShadow = true;
-    m.receiveShadow = true;
+  const tierYs = [0.64, 1.0, 1.34, 1.66];
+  const tierMats = [0, 1, 1, 2];
+  for (let ti = 0; ti < tierYs.length; ti++) {
+    const m = new THREE.Mesh(sharedPineTierGeos![ti]!, greens[tierMats[ti]!]!);
+    m.position.y = tierYs[ti]!;
+    m.rotation.y = ti * 0.62 + seeded(seed + ti * 13) * 0.5;
+    m.castShadow = false;
+    m.receiveShadow = false;
     g.add(m);
 
-    // Optional thick sculpted snow cap clinging to top face of each whorl
-    if (snowDusted && ti >= 1) {
-      const capGeo = buildSculptedBoughTier(t.r * 0.84, t.h * 0.52, t.lobes, seed * 23 + ti * 19);
-      const cap = new THREE.Mesh(capGeo, snow);
-      cap.position.set(leanX * u * u, t.y + t.h * 0.21, leanZ * u * u);
+    if (snowDusted && ti >= 2) {
+      const cap = new THREE.Mesh(sharedPineCapGeos![ti]!, snow);
+      cap.position.y = tierYs[ti]! + 0.12;
       cap.rotation.y = m.rotation.y + 0.08;
-      cap.castShadow = true;
       g.add(cap);
     }
-  });
+  }
 
-  g.scale.setScalar(scale);
+  g.scale.setScalar(scale * (0.94 + seeded(seed * 3.1) * 0.12));
+  g.rotation.y = seeded(seed * 7.3) * Math.PI * 2;
   return g;
 }
 
 /**
- * Sculpted Volumetric Fractal Birch Tree:
- * Curved pale furrowed birch trunk bifurcating via TubeGeometry branches
- * into lush puffy multi-cluster low-poly canopies (zero flat planes!).
+ * Shared-geometry Sculpted Birch Tree (drops heavy TubeGeometry limbs for fast background rendering!).
  */
 export function buildFractalBirch(seed: number, scale = 1.0): THREE.Group {
   const g = new THREE.Group();
   const birchMat = getBirchMat();
   const leafMats = getLeafMats();
 
-  const trunkCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0, 0, 0),
-    new THREE.Vector3((seeded(seed + 1) - 0.5) * 0.14, 0.42, (seeded(seed + 2) - 0.5) * 0.14),
-    new THREE.Vector3((seeded(seed + 3) - 0.5) * 0.2, 0.88, (seeded(seed + 4) - 0.5) * 0.2),
-  ]);
-  const trunk = new THREE.Mesh(new THREE.TubeGeometry(trunkCurve, 8, 0.068, 7, false), birchMat);
-  trunk.castShadow = true;
-  trunk.receiveShadow = true;
+  if (!sharedBirchTrunkGeo) {
+    sharedBirchTrunkGeo = new THREE.CylinderGeometry(0.055, 0.085, 1.1, 6, 1);
+    const puffGeo = new THREE.IcosahedronGeometry(0.32, 0);
+    const pos = puffGeo.attributes.position!;
+    for (let v = 0; v < pos.count; v++) {
+      const k = 0.88 + seeded(41 + v * 5) * 0.24;
+      pos.setXYZ(v, pos.getX(v) * k, pos.getY(v) * k * 0.84, pos.getZ(v) * k);
+    }
+    puffGeo.computeVertexNormals();
+    sharedBirchPuffGeo = puffGeo;
+  }
+
+  const trunk = new THREE.Mesh(sharedBirchTrunkGeo, birchMat);
+  trunk.position.y = 0.55;
+  trunk.rotation.z = (seeded(seed + 1) - 0.5) * 0.1;
   g.add(trunk);
 
-  const forkOrigin = trunkCurve.getPoint(0.92);
-  const limbs = 4;
-  for (let i = 0; i < limbs; i++) {
-    const a = (i / limbs) * Math.PI * 2 + seeded(seed + i * 11) * 0.55;
-    const reach = 0.28 + seeded(seed + i * 7) * 0.22;
-    const topY = 1.18 + seeded(seed + i * 19) * 0.34;
-    const mid = new THREE.Vector3(forkOrigin.x + Math.cos(a) * reach * 0.55, (forkOrigin.y + topY) * 0.52, forkOrigin.z + Math.sin(a) * reach * 0.55);
-    const tip = new THREE.Vector3(forkOrigin.x + Math.cos(a) * reach, topY, forkOrigin.z + Math.sin(a) * reach);
-    const curve = new THREE.CatmullRomCurve3([forkOrigin, mid, tip]);
-    const limb = new THREE.Mesh(new THREE.TubeGeometry(curve, 6, 0.032, 6, false), birchMat);
-    limb.castShadow = true;
-    g.add(limb);
-
-    // Sculpted puffy multi-lobe low-poly leaf canopy cluster at each fork tip!
-    const cluster = new THREE.Group();
-    cluster.position.copy(tip);
-    for (let c = 0; c < 3; c++) {
-      const r = 0.24 + seeded(seed + i * 31 + c * 7) * 0.14;
-      const puffGeo = new THREE.IcosahedronGeometry(r, 1);
-      const pos = puffGeo.attributes.position!;
-      for (let v = 0; v < pos.count; v++) {
-        const k = 0.86 + seeded(seed + v * 5 + c) * 0.26;
-        pos.setXYZ(v, pos.getX(v) * k, pos.getY(v) * k * 0.82, pos.getZ(v) * k);
-      }
-      puffGeo.computeVertexNormals();
-      const puff = new THREE.Mesh(puffGeo, leafMats[(i + c) % leafMats.length]!);
-      puff.position.set(
-        (seeded(seed + i * 9 + c * 3) - 0.5) * 0.28,
-        (seeded(seed + i * 13 + c * 5) - 0.2) * 0.22,
-        (seeded(seed + i * 17 + c * 7) - 0.5) * 0.28,
-      );
-      puff.castShadow = true;
-      puff.receiveShadow = true;
-      cluster.add(puff);
-    }
-    g.add(cluster);
-  }
+  const offsets = [
+    [0, 1.24, 0, 1.15],
+    [0.24, 1.12, 0.12, 0.86],
+    [-0.22, 1.16, -0.14, 0.9],
+    [0.05, 1.38, -0.2, 0.76],
+  ];
+  offsets.forEach(([ox, oy, oz, sc], i) => {
+    const puff = new THREE.Mesh(sharedBirchPuffGeo!, leafMats[(i + Math.floor(seeded(seed) * 3)) % leafMats.length]!);
+    puff.position.set(ox!, oy!, oz!);
+    puff.scale.setScalar(sc!);
+    puff.rotation.y = seeded(seed + i * 11) * Math.PI * 2;
+    g.add(puff);
+  });
 
   g.scale.setScalar(scale);
   return g;

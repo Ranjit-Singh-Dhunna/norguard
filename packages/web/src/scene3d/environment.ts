@@ -58,11 +58,8 @@ export function buildLivingEnvironment(scene: THREE.Scene): AnimatedEnvHandle {
   const mtnMaps = getProceduralMountainMaps();
   const peakMat = new THREE.MeshStandardMaterial({
     vertexColors: true,
-    normalMap: mtnMaps.normalMap,
-    normalScale: new THREE.Vector2(1.2, 1.2),
-    roughnessMap: mtnMaps.roughnessMap,
-    roughness: 0.9,
-    metalness: 0.04,
+    roughness: 0.92,
+    metalness: 0.02,
     flatShading: true,
   });
   const waterfallMat = new THREE.MeshBasicMaterial({
@@ -90,8 +87,8 @@ export function buildLivingEnvironment(scene: THREE.Scene): AnimatedEnvHandle {
     seedBase: number,
     ridgeCount = 4,
   ) => {
-    const segR = 16;
-    const segH = 8;
+    const segR = 10;
+    const segH = 5;
     const geo = new THREE.CylinderGeometry(r * 0.04, r, h, segR, segH, false);
     const pos = geo.attributes.position!;
     const colors = new Float32Array(pos.count * 3);

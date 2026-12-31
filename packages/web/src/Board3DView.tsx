@@ -73,6 +73,11 @@ function hexToRgba(hex: string, alpha: number): string {
   return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
 }
 
+const baseTileCanvasCache = new Map<
+  string,
+  { baseColor: HTMLCanvasElement; baseBump: HTMLCanvasElement; pxPerCell: number }
+>();
+
 function createTileCanvases(
   tileId: string,
   highlightColors: Record<string, string>,
@@ -81,8 +86,51 @@ function createTileCanvases(
 ): { colorCanvas: HTMLCanvasElement; bumpCanvas: HTMLCanvasElement; pxPerCell: number } {
   const def = TILES[tileId]!;
   const b = getTileBounds(def);
-  // 256px/cell cuts tile canvas & GPU top/bump VRAM by 4x while staying crisp on board tiles!
   const pxPerCell = 256;
+  const hasHighlight =
+    Object.keys(highlightColors).length > 0 || (floodBorderRegions && floodBorderRegions.size > 0);
+
+  // Fast-path: cache the expensive un-highlighted tile painting once per tileId!
+  const cached = baseTileCanvasCache.get(tileId);
+  if (cached) {
+    if (!hasHighlight) {
+      return { colorCanvas: cached.baseColor, bumpCanvas: cached.baseBump, pxPerCell: cached.pxPerCell };
+    }
+    const c = document.createElement('canvas');
+    c.width = cached.baseColor.width;
+    c.height = cached.baseColor.height;
+    const ctx = c.getContext('2d')!;
+    ctx.drawImage(cached.baseColor, 0, 0);
+    const scale = pxPerCell / 100;
+    ctx.save();
+    ctx.scale(scale, scale);
+    for (const r of def.regions) {
+      const hl = highlightColors[r.id];
+      const isBorder = Boolean(floodBorderRegions?.has(r.id));
+      if (!hl && !isBorder) continue;
+      const p2d = new Path2D(
+        r.svgPath ?? `M ${r.anchorCell.x * 100} ${r.anchorCell.y * 100} h 100 v 100 h -100 Z`,
+      );
+      if (hl) {
+        ctx.fillStyle = hl;
+        ctx.fill(p2d);
+      }
+      if (isBorder) {
+        ctx.strokeStyle = floodBorderColor ?? 'rgba(125, 211, 252, 0.9)';
+        ctx.lineWidth = 4.5;
+        ctx.stroke(p2d);
+      }
+    }
+    ctx.restore();
+    return { colorCanvas: c, bumpCanvas: cached.baseBump, pxPerCell: cached.pxPerCell };
+  }
+
+  // First time seeing this tileId: paint base canvas cleanly (without highlights) & cache it!
+  if (hasHighlight) {
+    createTileCanvases(tileId, {});
+    return createTileCanvases(tileId, highlightColors, floodBorderRegions, floodBorderColor);
+  }
+
   const c = document.createElement('canvas');
   c.width = b.width * pxPerCell;
   c.height = b.height * pxPerCell;
@@ -404,6 +452,7 @@ function createTileCanvases(
   }
   ctx.setLineDash([]);
 
+  baseTileCanvasCache.set(tileId, { baseColor: c, baseBump: bc, pxPerCell });
   return { colorCanvas: c, bumpCanvas: bc, pxPerCell };
 }
 
@@ -1381,15 +1430,16 @@ export function Board3DView({
     const tmpColor = new THREE.Color();
     const tmpSunPos = new THREE.Vector3();
     const tmpSunWorldPos = new THREE.Vector3();
-    const lastReflCamPos = new THREE.Vector3(999, 999, 999);
-    const lastReflCamQuat = new THREE.Quaternion();
-    let lastReflAtMs = 0;
     let rafId = 0;
     let frameIdx = 0;
+    let lastFrameAt = 0;
 
-    const animate = () => {
+    const animate = (nowMs = 0) => {
       rafId = requestAnimationFrame(animate);
       if (document.hidden) return;
+      // Cap at ~60 FPS on 120Hz ProMotion displays (cuts GPU/power/heat in half!)
+      if (nowMs - lastFrameAt < 15.5) return;
+      lastFrameAt = nowMs;
       frameIdx++;
       const dt = Math.min(clock.getDelta(), 0.05);
       const t = clock.elapsedTime;
@@ -1513,17 +1563,10 @@ export function Board3DView({
         } else if (a.mode === 'sway') {
           a.obj.rotation.z = Math.sin(t * 1.45 + a.phase) * 0.032;
         } else if (a.mode === 'bannerWave') {
-          // Graceful waving cloth pennant in the Nordic sea breeze!
+          // Smooth fluttering pennant via transform (zero per-frame CPU vertex buffer uploads!)
           const flag = a.obj as THREE.Mesh;
-          flag.rotation.y = Math.sin(t * 4.2 + a.phase) * 0.24;
-          const pos = flag.geometry.attributes.position;
-          if (pos) {
-            for (let vi = 0; vi < pos.count; vi++) {
-              const fx = pos.getX(vi);
-              pos.setZ(vi, Math.sin(fx * 16 - t * 6.5 + a.phase) * 0.025 * (fx / 0.24));
-            }
-            pos.needsUpdate = true;
-          }
+          flag.rotation.y = Math.sin(t * 4.2 + a.phase) * 0.28;
+          flag.scale.x = 0.92 + Math.sin(t * 6.5 + a.phase) * 0.08;
         } else if (a.mode === 'flicker') {
           a.obj.scale.y = 0.86 + Math.sin(t * 15 + a.phase) * 0.18;
           a.obj.scale.x = 0.92 + Math.cos(t * 12 + a.phase) * 0.09;
@@ -1751,7 +1794,6 @@ export function Board3DView({
       camera.updateMatrixWorld();
 
       // Re-render shadow map ONLY when the scene actually changed (rebuilds, active animations, mood shift)
-      const nowMs = performance.now();
       const hasMotion = animatedRefs.current.some(
         (a) =>
           a.mode === 'tileDrop' ||
@@ -1770,16 +1812,7 @@ export function Board3DView({
         }
       }
 
-      // Re-render planar water reflection only when camera moved or every ~12 frames (with 100ms cooldown)
-      const camMoved =
-        lastReflCamPos.distanceToSquared(camera.position) > 0.02 ||
-        1 - Math.abs(lastReflCamQuat.dot(camera.quaternion)) > 0.0005;
-      if ((camMoved && nowMs - lastReflAtMs > 100) || frameIdx % 12 === 1) {
-        nordicWater.renderPlanarReflection(renderer, scene, camera, WATER_Y, [volumetric.group]);
-        lastReflCamPos.copy(camera.position);
-        lastReflCamQuat.copy(camera.quaternion);
-        lastReflAtMs = nowMs;
-      }
+      // Smooth analytical sky/horizon Fresnel water — zero camera-drag reflection hitches!
       renderer.render(scene, camera);
     };
     animate();

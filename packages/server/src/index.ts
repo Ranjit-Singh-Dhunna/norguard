@@ -46,6 +46,7 @@ type ClientMessage =
   | { type: 'ENGAGE'; territoryId: string | null }
   | { type: 'COMMAND'; command: Omit<GameCommand, 'playerId'> };
 
+const BUILD_TAG = '2026-12-30-rand-v2';
 const HOST = process.env.HOST ?? '0.0.0.0';
 const PORT = Number(process.env.PORT ?? 4000);
 const rooms = new Map<string, Room>();
@@ -117,7 +118,7 @@ const server = createServer((req, res) => {
   const path = (req.url ?? '/').split('?')[0];
   if (path === '/' || path === '/health') {
     res.writeHead(200, { 'content-type': 'application/json' });
-    res.end(JSON.stringify({ ok: true, service: 'norguard-server', rooms: rooms.size }));
+    res.end(JSON.stringify({ ok: true, service: 'norguard-server', build: BUILD_TAG, rooms: rooms.size }));
     return;
   }
   res.writeHead(404);
