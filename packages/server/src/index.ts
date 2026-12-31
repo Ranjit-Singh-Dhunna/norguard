@@ -46,7 +46,7 @@ type ClientMessage =
   | { type: 'ENGAGE'; territoryId: string | null }
   | { type: 'COMMAND'; command: Omit<GameCommand, 'playerId'> };
 
-const BUILD_TAG = '2026-12-30-rand-v2';
+const BUILD_TAG = '2026-12-30-rand-v3';
 const HOST = process.env.HOST ?? '0.0.0.0';
 const PORT = Number(process.env.PORT ?? 4000);
 const rooms = new Map<string, Room>();
@@ -267,11 +267,13 @@ wss.on('connection', (ws) => {
         if (!Object.values(room.draftPicks).some((p) => p.playerId === curPlayer.id)) return;
         if (room.draftIdx + 1 >= room.draftOrder.length) {
           room.draftPhase = false;
-          // Randomize starting turn & seating order independently from join and draft order!
-          const randomizedPlayers = cryptoShuffle(
-            room.players.map((p) => ({ id: p.id, name: p.name, clanId: p.clanId })),
-          );
-          room.state = createGame(randomizedPlayers, Date.now() % 1000000, {
+          // Keep the exact randomized turn order chosen at START_GAME:
+          // whoever picked their Clan 1st also places the 1st tile and goes 1st in Year 1!
+          const orderedPlayers = room.draftOrder
+            .map((id) => room.players.find((p) => p.id === id))
+            .filter((p): p is LobbyPlayer => Boolean(p))
+            .map((p) => ({ id: p.id, name: p.name, clanId: p.clanId }));
+          room.state = createGame(orderedPlayers, Date.now() % 1000000, {
             interactiveSetup: true,
           });
           broadcastRoom(room);

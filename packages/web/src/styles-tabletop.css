@@ -1356,6 +1356,95 @@ body {
 .ng-combatant-total small { font-size: 9.5px; font-weight: 800; letter-spacing: 0.14em; color: var(--ink-muted); }
 .ng-combatant-total b { font-size: 26px; font-weight: 900; line-height: 1; color: var(--ink); }
 
+.ng-combatant-total.editable {
+  display: inline-flex;
+  align-items: stretch;
+  gap: 0;
+  padding: 0;
+  height: 46px;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1.5px solid rgba(54, 42, 28, 0.28);
+  background: var(--paper-warm);
+  box-shadow: 0 1px 2px rgba(26, 45, 58, 0.08);
+}
+.ng-total-edit-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 58px;
+  padding: 3px 10px 2px;
+  gap: 1px;
+  border-left: 1px solid rgba(54, 42, 28, 0.14);
+  border-right: 1px solid rgba(54, 42, 28, 0.14);
+  background: rgba(255, 252, 245, 0.52);
+}
+.ng-total-edit-inner small {
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  line-height: 1;
+  color: var(--ink-muted);
+}
+.ng-total-input {
+  width: 44px;
+  padding: 0;
+  margin: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  font-size: 22px;
+  font-weight: 900;
+  line-height: 1.05;
+  text-align: center;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  -moz-appearance: textfield;
+}
+.ng-total-input::-webkit-outer-spin-button,
+.ng-total-input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+.ng-total-input:focus {
+  outline: none;
+  background: rgba(255, 255, 255, 0.72);
+}
+.ng-combatant-total.editable .ng-total-step-btn {
+  width: 36px;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  margin: 0;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  transform: none;
+  background: rgba(54, 42, 28, 0.05);
+  color: var(--ink);
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 120ms ease;
+}
+.ng-combatant-total.editable .ng-total-step-btn:hover:not(:disabled) {
+  background: rgba(54, 42, 28, 0.13);
+  transform: none;
+  box-shadow: none;
+}
+.ng-combatant-total.editable .ng-total-step-btn:active:not(:disabled) {
+  background: rgba(54, 42, 28, 0.2);
+}
+.ng-combatant-total.editable .ng-total-step-btn:disabled {
+  opacity: 0.34;
+  cursor: not-allowed;
+}
+
 .ng-vs-orb {
   align-self: center;
   min-width: 46px;

@@ -63,28 +63,31 @@ export function BattleOverlay({
 
   // Preview uncommitted Food spend live until player clicks Commit!
   const isFoodPrompt = prompt?.type === 'COMBAT_FOOD' && isMyPrompt;
-  const previewAtkFood = isFoodPrompt && prompt.role === 'attacker' ? combatFood : battle.attackerFoodSpent;
-  const previewDefFood = isFoodPrompt && prompt.role === 'defender' ? combatFood : battle.defenderFoodSpent;
+  const isEditingAtk = isFoodPrompt && prompt.role === 'attacker';
+  const isEditingDef = isFoodPrompt && prompt.role === 'defender';
+  const previewAtkFood = isEditingAtk ? combatFood : battle.attackerFoodSpent;
+  const previewDefFood = isEditingDef ? combatFood : battle.defenderFoodSpent;
   const atkChiefBonus = (battle.attackerWarchief ?? 0) * 2;
   const defChiefBonus = (battle.defenderWarchief ?? 0) * 2;
 
-  // Live power totals (even before dice resolve, show real-time tug-of-war!)
-  const liveAtkPower =
-    battle.attackerTotal ??
+  const atkBasePower =
     battle.attackerUnits +
-      atkChiefBonus +
-      previewAtkFood +
-      battle.attackerBonus +
-      (battle.attackerDieChoice?.axes ?? 0);
-  const liveDefPower =
-    battle.defenderTotal ??
-    (isCreature
-      ? battle.defenderBonus + (battle.defenderDieChoice?.axes ?? 0)
-      : battle.defenderUnits +
-        defChiefBonus +
-        previewDefFood +
-        battle.defenderBonus +
-        (battle.defenderDieChoice?.axes ?? 0));
+    atkChiefBonus +
+    battle.attackerBonus +
+    (battle.attackerDieChoice?.axes ?? 0);
+  const defBasePower = isCreature
+    ? battle.defenderBonus + (battle.defenderDieChoice?.axes ?? 0)
+    : battle.defenderUnits +
+      defChiefBonus +
+      battle.defenderBonus +
+      (battle.defenderDieChoice?.axes ?? 0);
+
+  // Live power totals (even before dice resolve, show real-time tug-of-war!)
+  const liveAtkPower = battle.attackerTotal ?? (atkBasePower + previewAtkFood);
+  const liveDefPower = battle.defenderTotal ?? (isCreature ? defBasePower : defBasePower + previewDefFood);
+
+  const clampFoodFromTotal = (rawTotal: number, basePower: number, maxFood: number) =>
+    Math.max(0, Math.min(maxFood, Math.round(rawTotal) - basePower));
   const totalPool = Math.max(1, liveAtkPower + liveDefPower);
   const atkSharePct = Math.max(16, Math.min(84, (liveAtkPower / totalPool) * 100));
 
@@ -217,10 +220,50 @@ export function BattleOverlay({
             ) : null}
           </div>
 
-          <div className="ng-combatant-total">
-            <small>TOTAL</small>
-            <b>{liveAtkPower}</b>
-          </div>
+          {isEditingAtk ? (
+            <div className="ng-combatant-total editable" title={`Edit total strength (${atkBasePower}–${atkBasePower + prompt.maxFood}, 1 Food per +1)`}>
+              <button
+                type="button"
+                className="ng-total-step-btn"
+                disabled={combatFood <= 0}
+                onClick={() => setCombatFood(Math.max(0, combatFood - 1))}
+                aria-label="Decrease army strength"
+              >
+                −
+              </button>
+              <div className="ng-total-edit-inner">
+                <small>TOTAL</small>
+                <input
+                  type="number"
+                  className="ng-total-input"
+                  min={atkBasePower}
+                  max={atkBasePower + prompt.maxFood}
+                  value={liveAtkPower}
+                  onChange={(e) => {
+                    const n = Number(e.target.value);
+                    if (Number.isFinite(n)) {
+                      setCombatFood(clampFoodFromTotal(n, atkBasePower, prompt.maxFood));
+                    }
+                  }}
+                  aria-label="Army total strength"
+                />
+              </div>
+              <button
+                type="button"
+                className="ng-total-step-btn"
+                disabled={combatFood >= prompt.maxFood}
+                onClick={() => setCombatFood(Math.min(prompt.maxFood, combatFood + 1))}
+                aria-label="Increase army strength"
+              >
+                +
+              </button>
+            </div>
+          ) : (
+            <div className="ng-combatant-total">
+              <small>TOTAL</small>
+              <b>{liveAtkPower}</b>
+            </div>
+          )}
         </div>
 
         {/* Clean matte center divider badge (replaces glowing orange-red circle!) */}
@@ -301,10 +344,50 @@ export function BattleOverlay({
             ) : null}
           </div>
 
-          <div className="ng-combatant-total">
-            <small>TOTAL</small>
-            <b>{liveDefPower}</b>
-          </div>
+          {isEditingDef && !isCreature ? (
+            <div className="ng-combatant-total editable" title={`Edit total strength (${defBasePower}–${defBasePower + prompt.maxFood}, 1 Food per +1)`}>
+              <button
+                type="button"
+                className="ng-total-step-btn"
+                disabled={combatFood <= 0}
+                onClick={() => setCombatFood(Math.max(0, combatFood - 1))}
+                aria-label="Decrease army strength"
+              >
+                −
+              </button>
+              <div className="ng-total-edit-inner">
+                <small>TOTAL</small>
+                <input
+                  type="number"
+                  className="ng-total-input"
+                  min={defBasePower}
+                  max={defBasePower + prompt.maxFood}
+                  value={liveDefPower}
+                  onChange={(e) => {
+                    const n = Number(e.target.value);
+                    if (Number.isFinite(n)) {
+                      setCombatFood(clampFoodFromTotal(n, defBasePower, prompt.maxFood));
+                    }
+                  }}
+                  aria-label="Army total strength"
+                />
+              </div>
+              <button
+                type="button"
+                className="ng-total-step-btn"
+                disabled={combatFood >= prompt.maxFood}
+                onClick={() => setCombatFood(Math.min(prompt.maxFood, combatFood + 1))}
+                aria-label="Increase army strength"
+              >
+                +
+              </button>
+            </div>
+          ) : (
+            <div className="ng-combatant-total">
+              <small>TOTAL</small>
+              <b>{liveDefPower}</b>
+            </div>
+          )}
         </div>
       </div>
 
