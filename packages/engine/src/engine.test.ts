@@ -1212,6 +1212,30 @@ describe('Clan and creature interactions', () => {
     expect(game.territories[t.id]?.ownerId).toBe('a');
   });
 
+  it('removes a defeated creature and preserves its identity in the battle result', () => {
+    let game = createGame(players, 9);
+    const t = Object.values(game.territories).find(t => t.ownerId === 'a')!;
+    const bear = game.creatures[0]!;
+    bear.kind = 'brown_bear';
+    bear.territoryId = t.id;
+    game.regionUnits[t.memberRegions[0]!] = { a: 12 };
+    refreshBoard(game);
+    game.players[0]!.hand = ['start_move'];
+    game = dispatchCommand(game, { type: 'PLAY_CARD', playerId: 'a', cardIndex: 0 });
+    expect(game.pendingPrompt?.type).toBe('HUNT');
+    game = dispatchCommand(game, { type: 'HUNT', playerId: 'a', target: bear.id });
+    expect(game.activeBattle?.defenderBonus).toBe(6);
+    game = dispatchCommand(game, { type: 'COMBAT_FOOD', playerId: 'a', food: 0 });
+    if (game.pendingPrompt?.type === 'CHOOSE_DIE_FACE') {
+      game = dispatchCommand(game, { type: 'CHOOSE_DIE_FACE', playerId: 'a', choice: { axes: 0, skulls: 1 } });
+    }
+    expect(game.pendingPrompt?.type).toBe('BATTLE_RESULT');
+    expect(game.activeBattle?.winner).toBe('attacker');
+    expect(game.activeBattle?.creatureKind).toBe('brown_bear');
+    expect(game.creatures.some(creature => creature.id === bear.id)).toBe(false);
+    expect(game.territories[t.id]?.ownerId).toBe('a');
+  });
+
   it('resumes harvest after a Valkyrie attacks during creature movement', () => {
     let game = createGame(players, 9);
     game.creatures[0]!.kind = 'fallen_valkyrie';

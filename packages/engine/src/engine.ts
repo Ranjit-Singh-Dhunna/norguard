@@ -1363,6 +1363,7 @@ function startBattle(
     attackerId,
     defenderId,
     creatureId,
+    creatureKind: state.creatures.find(c => c.id === creatureId)?.kind,
     attackerUnits,
     attackerReinforcementFromId: reinforcementFromId,
     attackerMaxUnits: maxUnits,
@@ -1468,7 +1469,7 @@ function getValidRetreatTerritories(
       Object.keys(nt.warchief).some((pid) => pid !== playerId && (nt.warchief[pid] ?? 0) > 0);
     if (!enemyPresent) valid.push(nt.id);
   }
-  return valid;
+  return [...new Set(valid)];
 }
 
 function resolveBattleOutcome(state: GameState) {
@@ -1596,6 +1597,7 @@ function resolveBattleOutcome(state: GameState) {
   if (retreatOptions.length === 0) {
     const lost = removeUnitsFromTerritory(state, b.territoryId, loserId, surviving);
     refreshBoard(state);
+    b.noRetreatLosses = lost;
     b.log.push(`${getPlayer(state, loserId).name} had no legal retreat: lost ${lost} unit(s).`);
     addLog(state, b.log[b.log.length - 1]!, loserId);
     b.stage = 'resolved';
@@ -1634,7 +1636,9 @@ function executeRetreat(
   if (units > 0) addUnitsToRegion(state, destRk, playerId, units, false);
   if (chiefs > 0) addUnitsToRegion(state, destRk, playerId, chiefs, true);
   refreshBoard(state);
-  addLog(state, `${getPlayer(state, playerId).name} retreated ${units + chiefs} unit(s).`, playerId);
+  const message = `${getPlayer(state, playerId).name} retreated ${units + chiefs} unit(s) to ${toT.name}.`;
+  state.activeBattle?.log.push(message);
+  addLog(state, message, playerId);
 }
 
 function finishBattle(state: GameState) {
@@ -1901,7 +1905,7 @@ export function dispatchCommand(currentState: GameState, command: GameCommand): 
         );
         if (!pair) throw new Error('Invalid move pair.');
         if (!Number.isInteger(command.count) || command.count < 1) throw new Error('Invalid army size.');
-        const count = Math.min(pair.maxUnits, command.count);
+        const requestedCount = Math.min(pair.maxUnits, command.count);
         const fromT = state.territories[command.fromId]!;
         const toT = state.territories[command.toId]!;
         const targetRk =
@@ -1909,7 +1913,13 @@ export function dispatchCommand(currentState: GameState, command: GameCommand): 
             ? pair.destinationRegionKey
             : toT.memberRegions[0]!;
         const chief = command.includeChief && (fromT.warchief[command.playerId] ?? 0) > 0 ? 1 : 0;
-        if (chief && toT.ownerId && toT.ownerId !== command.playerId) throw new Error('Kaija cannot invade.');
+        if (chief && (hostileCreatures(state, toT.id).length ||
+            Object.keys({ ...toT.units, ...toT.warchief }).some(id => id !== command.playerId &&
+              ((toT.units[id] ?? 0) > 0 || (toT.warchief[id] ?? 0) > 0)))) {
+          throw new Error('Kaija cannot invade.');
+        }
+        const count = Math.min(requestedCount, (fromT.units[command.playerId] ?? 0) + chief);
+        if (count < 1) throw new Error('Select Include Kaija to move her without warriors.');
         if (chief) {
           const key = fromT.memberRegions.find(k => state.regionWarchief[k]?.[command.playerId])!;
           delete state.regionWarchief[key]![command.playerId];

@@ -2513,6 +2513,11 @@ export function Board3DView({
     // === Territory floating badges, waterflow ripple wave & REAL 3D Bouncing Pointer Beacons ===
     for (const t of Object.values(state.territories)) {
       const c = worldFromSvg(t.centroid.x, t.centroid.y);
+      if (state.scorchedTerritoryId === t.id) {
+        const marker = makePillSprite('Snake · Scorched', '#351a10', '#ffb560', '#9a431f');
+        marker.position.set(c.x, topY + 0.48, c.z);
+        group.add(marker);
+      }
       const isDest = !isBuildMode && destTerritoryIds.has(t.id);
       const isSource = !isBuildMode && sourceTerritoryIds.has(t.id);
       if (isDest || isSource) {

@@ -970,6 +970,15 @@ export function BoardView({
 
             return (
               <g key={`ov-${t.id}`}>
+                {state.scorchedTerritoryId === t.id && (
+                  <text x={x} y={y + 30} textAnchor="middle" fontSize="10" fill="#ffb560" stroke="#351a10" strokeWidth="2" paintOrder="stroke" pointerEvents="none">Snake · Scorched</text>
+                )}
+                {Object.values(t.warchief ?? {}).some(count => count > 0) && (
+                  <g transform={`translate(${x}, ${y - 22})`} pointerEvents="none">
+                    <rect x="-23" y="-10" width="46" height="14" rx="5" fill="#203844" stroke="#c7e2ee" />
+                    <text textAnchor="middle" fontSize="9" fill="#fff">Kaija</text>
+                  </g>
+                )}
                 {t.isClosed && (
                   <g transform={`translate(${x - 16}, ${y - 38})`} pointerEvents="none">
                     <rect x="0" y="0" width="32" height="13" rx="6" fill="#0f172a" stroke="#facc15" strokeWidth="1" />

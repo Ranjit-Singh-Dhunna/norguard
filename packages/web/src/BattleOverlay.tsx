@@ -38,7 +38,8 @@ export function BattleOverlay({
   const defPlayer = isCreature ? null : state.players.find((p) => p.id === battle.defenderId)!;
   const defClan = defPlayer ? CLANS[defPlayer.clanId] : null;
   const cr = isCreature ? state.creatures.find((c) => c.id === battle.creatureId) : null;
-  const cdef = cr ? CREATURES[cr.kind] : null;
+  const creatureKind = battle.creatureKind ?? cr?.kind;
+  const cdef = creatureKind ? CREATURES[creatureKind] : null;
   const defName = isCreature ? (cdef?.name ?? 'Creature') : (defPlayer?.name ?? 'Defender');
   const defColor = defClan?.color ?? '#ef4444';
 
@@ -107,7 +108,7 @@ export function BattleOverlay({
 
   const winnerLabel =
     battle.winner === 'attacker'
-      ? `${att.name} Victorious`
+      ? isCreature ? `${defName} slain by ${att.name}` : `${att.name} Victorious`
       : `${defName} Holds the Ground${battle.attackerTotal === battle.defenderTotal ? ' · Tie → Defender' : ''}`;
 
   return (
@@ -493,6 +494,8 @@ export function BattleOverlay({
       {isResolved && (
         <div className="ng-winner-bar">
           <strong>{winnerLabel}</strong>
+          {battle.noRetreatLosses ? <span>No legal retreat · {battle.noRetreatLosses} survivors lost</span> :
+            battle.log.filter(line => line.includes(' retreated ')).map((line, index) => <span key={index}>{line}</span>)}
           <button className="primary ng-cta" onClick={onDismiss}>
             Continue
           </button>
