@@ -1231,11 +1231,16 @@ describe('Clan and creature interactions', () => {
     expect(game.pendingPrompt?.type).toBe('HUNT');
     game = dispatchCommand(game, { type: 'HUNT', playerId: 'a', target: bear.id });
     expect(game.activeBattle?.defenderBonus).toBe(6);
+    const beforeFame = game.players[0]!.fame;
     game = dispatchCommand(game, { type: 'COMBAT_FOOD', playerId: 'a', food: 0 });
     if (game.pendingPrompt?.type === 'CHOOSE_DIE_FACE') {
       game = dispatchCommand(game, { type: 'CHOOSE_DIE_FACE', playerId: 'a', choice: { axes: 0, skulls: 1 } });
     }
     expect(game.pendingPrompt?.type).toBe('BATTLE_RESULT');
+    expect(game.activeBattle?.winner).toBe('creature');
+    expect(game.activeBattle?.creatureFameAwarded).toBeUndefined();
+    expect(game.players[0]!.fame).toBe(beforeFame);
+    expect(game.creatures.some(creature => creature.id === bear.id)).toBe(true);
     expect(game.territories[t.id]?.ownerId).toBe('a');
   });
 

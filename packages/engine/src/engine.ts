@@ -1582,7 +1582,8 @@ function resolveBattleOutcome(state: GameState) {
       const cdef = CREATURES[cr.kind];
       state.creatures.splice(crIdx, 1);
       (state.creatureDiscardPile ??= []).push(cr.kind);
-      att.fame += cdef.fameReward;
+      b.creatureFameAwarded = cdef.fameReward;
+      att.fame += b.creatureFameAwarded;
       if (cdef.resourceReward) {
         att.resources.food += cdef.resourceReward.food ?? 0;
         att.resources.wood += cdef.resourceReward.wood ?? 0;

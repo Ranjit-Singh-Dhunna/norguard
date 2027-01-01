@@ -247,6 +247,7 @@ export interface ActiveBattle {
   defenderId: string | 'creature';
   creatureId?: string;
   creatureKind?: CreatureKind;
+  creatureFameAwarded?: number;
   noRetreatLosses?: number;
   creatureAttacks?: boolean;
   resumePlayerId?: string;

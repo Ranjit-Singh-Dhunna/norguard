@@ -494,6 +494,11 @@ export function BattleOverlay({
       {isResolved && (
         <div className="ng-winner-bar">
           <strong>{winnerLabel}</strong>
+          {isCreature && (
+            battle.winner === 'creature'
+              ? <span>Creature survived · No slay Fame awarded</span>
+              : battle.creatureFameAwarded !== undefined && <span>+{battle.creatureFameAwarded} Fame for slaying the creature</span>
+          )}
           {battle.noRetreatLosses ? <span>No legal retreat · {battle.noRetreatLosses} survivors lost</span> :
             battle.log.filter(line => line.includes(' retreated ')).map((line, index) => <span key={index}>{line}</span>)}
           <button className="primary ng-cta" onClick={onDismiss}>

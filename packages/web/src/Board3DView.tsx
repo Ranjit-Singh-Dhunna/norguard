@@ -2260,15 +2260,9 @@ export function Board3DView({
                 }
               });
               group.add(resObj);
-              // Grounded contact shadow beneath every 3D resource miniature
-              const resShadow = createContactShadow(re.model === 'resource_wood' ? 0.24 : 0.2);
-              resShadow.position.set(resPos.x, topY, resPos.z);
-              group.add(resShadow);
-
               if (isNewTile) {
                 // Delay deployment until the newly placed tile has completely landed (~2.2s)!
                 resObj.visible = false;
-                resShadow.visible = false;
                 animatedRefs.current.push({
                   obj: resObj,
                   mode: 'delayReveal',
@@ -2278,15 +2272,7 @@ export function Board3DView({
                   duration: 0.45,
                   targetScale: sc,
                 });
-                animatedRefs.current.push({
-                  obj: resShadow,
-                  mode: 'delayReveal',
-                  baseY: topY,
-                  phase: 0,
-                  startedAt: nowClock + 2.25,
-                  duration: 0.45,
-                  targetScale: 1,
-                });
+
               }
 
               // Gentle wind sway on pine wood resource models & subtle breathing on cattle!

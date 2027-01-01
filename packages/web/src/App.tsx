@@ -923,6 +923,7 @@ export function App() {
     );
   }
 
+  const matchLength = view.maxYears ?? onlineLobby?.maxYears ?? 7;
   const viewerPlayer = view.players.find((p) => p.id === view.youId)!;
   const prompt = view.pendingPrompt;
   const isMyPrompt = prompt?.playerId === view.youId;
@@ -1436,7 +1437,7 @@ export function App() {
         {/* Right floating HUD: Year #/10 · Log · Fullscreen · Exit + Log */}
         <aside className="hud-col right">
           <div className="hud-right-top-row">
-            <span className="hud-year-chip">Year {view.year} of {view.maxYears ?? onlineLobby?.maxYears ?? 7}</span>
+            <span className="hud-year-chip">{view.year === matchLength ? 'Last year' : `Year ${view.year} of ${matchLength}`}</span>
             <button
               className={`hud-log-toggle ${showLog ? 'active' : ''}`}
               onClick={() => setShowLog((v) => !v)}
