@@ -199,9 +199,7 @@ export function App() {
   const [draftMinimized, setDraftMinimized] = useState(false);
   const [showLog, setShowLog] = useState(true);
   const [showUpgradePicker, setShowUpgradePicker] = useState(false);
-  const [stoneMode, setStoneMode] = useState<'none' | 'replace' | 'cull' | 'upgrade' | 'rest'>('none');
-  const [paymentIndex, setPaymentIndex] = useState(0);
-  const [removePayment, setRemovePayment] = useState(false);
+  const [stoneMode, setStoneMode] = useState<'none' | 'replace' | 'cull'>('none');
   const [deployChief, setDeployChief] = useState(true);
   const [includeChief, setIncludeChief] = useState(false);
   const [offer, setOffer] = useState<ResourceType[]>([]);
@@ -1006,15 +1004,14 @@ export function App() {
                 2<StoneIcon size={10} /> Cull
               </button>
               <button
-                disabled={!isMyTurn || summaryOpen || viewerPlayer.resources.lore < 3 || !view.yourClanUpgradesLeft?.length || !view.yourHand.length}
-                onClick={() => setStoneMode(m => m === 'upgrade' ? 'none' : 'upgrade')}>
+                disabled={!isMyTurn || summaryOpen || viewerPlayer.resources.lore < 3 || !view.yourClanUpgradesLeft?.length}
+                onClick={() => { setStoneMode('none'); setShowUpgradePicker(true); }}>
                 3<StoneIcon size={10} /> Upgrade
               </button>
-              <button disabled={!isMyTurn || summaryOpen} onClick={() => setStoneMode(m => m === 'rest' ? 'none' : 'rest')}>Rest</button>
             </div>
             {stoneMode !== 'none' && (
               <div className="meta-stone-hint">
-                Select a card to {stoneMode === 'rest' ? 'set aside without using it' : stoneMode}. This ends your turn.
+                Select a card to {stoneMode}. This ends your turn.
               </div>
             )}
 
@@ -1031,7 +1028,7 @@ export function App() {
 
             {!!view.upcomingAchievements?.length && (
               <details>
-                <summary>Final-year achievements</summary>
+                <summary>Year-end achievements</summary>
                 <ul>
                   {view.upcomingAchievements.map((id, index) => (
                     <li key={`${id}-${index}`}><b>{CARDS[id]?.name ?? id}</b> {CARDS[id]?.summary}</li>
@@ -1234,6 +1231,7 @@ export function App() {
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
                         <div style={{ fontSize: 12 }}>
                           <b>Choose building</b>
+                          <div>{view.territories[chosenOpt.territoryId]?.name}</div>
                         </div>
                         {prompt.validOptions.length > 1 && (
                           <button
@@ -1283,6 +1281,16 @@ export function App() {
                           </button>
                         );
                       })}
+                      {!!Object.keys(chosenOpt.unavailableBuildings ?? {}).length && (
+                        <details>
+                          <summary>Why are some buildings unavailable?</summary>
+                          <ul>
+                            {Object.entries(chosenOpt.unavailableBuildings ?? {}).map(([id, reason]) => (
+                              <li key={id}>{BUILDINGS[id]?.name ?? id} · {reason}</li>
+                            ))}
+                          </ul>
+                        </details>
+                      )}
                       <button onClick={() => sendCommand({ type: 'SKIP_ACTION' })}>Skip Build</button>
                     </div>
                   );
@@ -1392,8 +1400,7 @@ export function App() {
             <div className="market-draft-head">
               <div className="meta-eyebrow">{CLANS[viewerPlayer.clanId].name.toUpperCase()} · 3 STONE</div>
               <h2>Choose 1 Clan Upgrade Card</h2>
-              <p>Set aside {CARDS[view.yourHand[paymentIndex]!]?.name} and take an upgrade for your next turn.</p>
-              {view.yourHand[paymentIndex] !== 'unrest' && <label><input type="checkbox" checked={removePayment} onChange={e => setRemovePayment(e.target.checked)} /> Permanently remove the selected card</label>}
+              <p>Spend 3 Stone to add one upgrade to your hand. Your existing cards stay in your hand. This ends your turn.</p>
             </div>
             <div className="market-draft-fan">
               {view.yourClanUpgradesLeft!.map((cid) => {
@@ -1406,7 +1413,7 @@ export function App() {
                     variant="market"
                     onClick={() => {
                       setShowUpgradePicker(false);
-                      sendCommand({ type: 'STONE_UPGRADE', cardId: cid, cardIndex: paymentIndex, remove: removePayment });
+                      sendCommand({ type: 'STONE_UPGRADE', cardId: cid });
                     }}
                   />
                 );
@@ -1570,15 +1577,7 @@ export function App() {
                   disabled={!isMyTurn || summaryOpen || (isUnrest && (stoneMode === 'none' || stoneMode === 'cull'))}
                   onClick={() => {
                     if (summaryOpen) return;
-                    if (stoneMode === 'upgrade') {
-                      setPaymentIndex(idx);
-                      setRemovePayment(false);
-                      setShowUpgradePicker(true);
-                      setStoneMode('none');
-                    } else if (stoneMode === 'rest') {
-                      sendCommand({ type: 'REST_CARD', cardIndex: idx });
-                      setStoneMode('none');
-                    } else if (stoneMode === 'replace') {
+                    if (stoneMode === 'replace') {
                       sendCommand({ type: 'STONE_REPLACE', cardIndex: idx });
                       setStoneMode('none');
                     } else if (stoneMode === 'cull') {

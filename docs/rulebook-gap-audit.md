@@ -6,7 +6,7 @@ The [public rules reference](https://www.rulespal.com/northgard-uncharted-lands/
 
 - Each player chooses and places one legal starting tile during interactive setup. Unused tiles return to the deck. A replacement is offered if a hand is blocked. Starting supplies follow seat order.
 - The market advances from early to advanced to achievements. Long matches refill tiers from a fresh shuffled batch of the game's own cards.
-- Stone actions consume a turn. Rest sets a card aside. Swapping keeps the spent card out of the draw pool. Upgrades require a hand card and a remaining clan upgrade.
+- Stone actions consume a turn. Swapping keeps the spent card out of the draw pool. Upgrades cost 3 Stone and add a remaining clan upgrade without consuming a hand card.
 - Buildings follow occupation. Vacated buildings have no owner. A contested building retains its defending owner until combat resolves. Triangle slots accept small buildings. New construction cannot duplicate a type within a territory. Merged Training Camps each contribute once per recruit action.
 - Towers inflict defensive casualties. Forges give a draw next year. Longhouses and Menhirs are additional local structures.
 - Players can choose when to deploy Kaija and include the bear in a partial friendly move. Retreats can be divided across multiple exits using the battle panel.

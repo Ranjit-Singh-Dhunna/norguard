@@ -330,6 +330,7 @@ export type PendingPrompt =
         regionKey: string;
         slotType: Exclude<SlotType, 'none'>;
         buildingIds: string[];
+        unavailableBuildings?: Record<string, string>;
       }>;
     }
   | {
@@ -562,7 +563,6 @@ export interface ProjectedGameState {
 export type GameCommand =
   | { type: 'TRADE'; playerId: string; give: ResourceType[]; receive: ResourceType }
   | { type: 'SELECT_TILE'; playerId: string; tileId: string }
-  | { type: 'REST_CARD'; playerId: string; cardIndex: number }
   | { type: 'SCORCH' | 'HUNT'; playerId: string; target: string }
   | { type: 'RAID'; playerId: string; target: ResourceType }
   | { type: 'SETUP_PLACE_TILE'; playerId: string; placement: PlacedTile }
@@ -584,7 +584,7 @@ export type GameCommand =
   | { type: 'CHOOSE_WILD'; playerId: string; choice: 'explore' | 'recruit' | 'move' | 'build' | 'food' }
   | { type: 'STONE_REPLACE'; playerId: string; cardIndex: number }
   | { type: 'STONE_CULL'; playerId: string; cardIndex: number }
-  | { type: 'STONE_UPGRADE'; playerId: string; cardId: string; cardIndex: number; remove?: boolean }
+  | { type: 'STONE_UPGRADE'; playerId: string; cardId: string }
   | { type: 'CREATURE_TARGET'; playerId: string; territoryId: string };
 
 export const WINTER_UPKEEP_TABLE: Array<{

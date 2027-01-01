@@ -1042,6 +1042,7 @@ export function Board3DView({
   const targetMoodRef = useRef<SceneMood>(SCENE_MOODS['day']!);
   const shadowDirtyRef = useRef(true);
   const shadowRefreshUntilRef = useRef(0);
+  const closedBadgeTimers = useRef(new Map<string, number>());
   const [recentClosedIds, setRecentClosedIds] = useState<Set<string>>(new Set());
   const [panMode, setPanMode] = useState(true);
   const [hover, setHover] = useState<{ info: HoverInfo; x: number; y: number } | null>(null);
@@ -1105,18 +1106,29 @@ export function Board3DView({
       if (!prevClosedIdsRef.current.has(id)) newly.push(id);
     }
     prevClosedIdsRef.current = curClosed;
-    if (newly.length > 0) {
-      setRecentClosedIds((prev) => new Set([...prev, ...newly]));
+    if (newly.length === 0) return;
+    setRecentClosedIds((prev) => new Set([...prev, ...newly]));
+    for (const id of newly) {
+      window.clearTimeout(closedBadgeTimers.current.get(id));
       const timer = window.setTimeout(() => {
+        closedBadgeTimers.current.delete(id);
         setRecentClosedIds((prev) => {
           const next = new Set(prev);
-          for (const id of newly) next.delete(id);
+          next.delete(id);
           return next;
         });
-      }, 3600);
-      return () => window.clearTimeout(timer);
+      }, 1500);
+      closedBadgeTimers.current.set(id, timer);
     }
   }, [state.territories]);
+
+  useEffect(() => {
+    const timers = closedBadgeTimers.current;
+    return () => {
+      for (const timer of timers.values()) window.clearTimeout(timer);
+      timers.clear();
+    };
+  }, []);
 
   const setCameraPreset = (preset: 'diorama' | 'low' | 'top') => {
     const cam = cameraRef.current;

@@ -67,7 +67,7 @@ export function GuideModal({ onClose }: GuideModalProps) {
             <div className="guide-section">
               <ol className="guide-steps">
                 <li><b>Start of Year:</b> Draw 4 cards (+1 per Longhouse or Menhir). Market displays Development cards (or Achievement cards in the final year).</li>
-                <li><b>Actions:</b> Take turns playing 1 card each (cards marked <b>⚡ Quick</b> let you play another card right away). Rest or use a Stone action in place of playing a card.</li>
+                <li><b>Actions:</b> Take turns playing 1 card each (cards marked <b>⚡ Quick</b> let you play another card right away). You can use a Stone action in place of playing a card.</li>
                 <li><b>Discard All and Pick:</b> When done (or out of cards), discard your hand and pick 1 card from the market onto the top of your draw pile. First to pass claims the First Player crown for next Year.</li>
                 <li><b>Creatures:</b> Move in arrival order before harvest. A Move action lets you challenge a creature even if you stay put.</li>
                 <li><b>Harvest:</b> Wolves block terrain yields and Fame. Buildings still produce. Closed territories spanning two tiles give 1 Fame, larger ones give 2. Trade any three resources for one before winter.</li>

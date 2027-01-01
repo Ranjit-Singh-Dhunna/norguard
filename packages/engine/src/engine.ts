@@ -433,6 +433,12 @@ function promptNextSetupPlayer(state: GameState) {
 
 function spawnCreatureOnDen(state: GameState, denRk: string, activateOnArrival = false) {
   if (!state.config.creaturesEnabled) return;
+  const tid = findTerritoryIdForRegionKey(state.territories, denRk);
+  if (!tid) return;
+  if (state.creatures.some(creature => creature.territoryId === tid)) {
+    addLog(state, 'The new den did not spawn a creature because this territory already has one.');
+    return;
+  }
   if (!state.creatureDeck.length && state.creatureDiscardPile?.length) {
     const deck = shuffle(state.creatureDiscardPile, state.rngState);
     state.rngState = deck.nextState;
@@ -440,11 +446,6 @@ function spawnCreatureOnDen(state: GameState, denRk: string, activateOnArrival =
     state.creatureDiscardPile = [];
   }
   if (!state.creatureDeck.length) return;
-  const tid = findTerritoryIdForRegionKey(state.territories, denRk);
-  if (!tid) return;
-  const t = state.territories[tid];
-  if (!t) return;
-
   const kind = state.creatureDeck.shift()!;
   const def = CREATURES[kind];
   const creatureId = `cr_${state.nextEntityId++}`;
@@ -1085,6 +1086,7 @@ function getBuildOptions(state: GameState, playerId: string) {
     regionKey: string;
     slotType: 'small' | 'small-stone' | 'large';
     buildingIds: string[];
+    unavailableBuildings: Record<string, string>;
   }> = [];
 
   const remaining = new Map(BUILDING_LIST.map(building => [
@@ -1099,19 +1101,28 @@ function getBuildOptions(state: GameState, playerId: string) {
     if (t.ownerId !== playerId || hasBear(state, t.id)) continue;
     for (const slot of t.slots) {
       if (slot.buildingId) continue;
-      const eligible = BUILDING_LIST.filter((b) => {
-        if ((remaining.get(b.id) ?? 0) <= 0) return false;
-        if (player.resources.wood < b.woodCost || state.buildings.some(existing => existing.territoryId === t.id && existing.defId === b.id)) return false;
-        if (slot.type === 'large') return b.size === 'large';
-        if (slot.type === 'small-stone') return b.size === 'small';
-        return b.size === 'small' && !b.requiresStone;
-      }).map((b) => b.id);
+      const eligible: string[] = [];
+      const unavailableBuildings: Record<string, string> = {};
+      for (const building of BUILDING_LIST) {
+        if (slot.type === 'large' ? building.size !== 'large' : building.size !== 'small') continue;
+        if (building.requiresStone && slot.type !== 'small-stone') continue;
+        if (state.buildings.some(existing => existing.defId === building.id && t.memberRegions.includes(existing.regionKey))) {
+          unavailableBuildings[building.id] = 'Already built in this territory';
+        } else if ((remaining.get(building.id) ?? 0) <= 0) {
+          unavailableBuildings[building.id] = 'Shared supply exhausted';
+        } else if (player.resources.wood < building.woodCost) {
+          unavailableBuildings[building.id] = 'Not enough Wood';
+        } else {
+          eligible.push(building.id);
+        }
+      }
       if (eligible.length > 0) {
         options.push({
           territoryId: t.id,
           regionKey: slot.regionKey,
           slotType: slot.type,
           buildingIds: eligible,
+          unavailableBuildings,
         });
       }
     }
@@ -2206,27 +2217,32 @@ export function dispatchCommand(currentState: GameState, command: GameCommand): 
   const player = getPlayer(state, command.playerId);
   if (player.passed) throw new Error('Player already passed this Year.');
 
-  if (command.type === 'REST_CARD' || command.type === 'STONE_REPLACE' ||
-      command.type === 'STONE_CULL' || command.type === 'STONE_UPGRADE') {
+  if (command.type === 'STONE_UPGRADE') {
+    if (player.resources.lore < 3) throw new Error('Not enough Stone.');
+    const upgrades = player.clanUpgradesLeft ?? [];
+    const position = upgrades.indexOf(command.cardId);
+    if (position < 0) throw new Error('Unavailable upgrade.');
+    player.resources.lore -= 3;
+    const [upgrade] = upgrades.splice(position, 1);
+    player.hand.push(upgrade!);
+    addLog(state, `${player.name} acquired ${CARDS[upgrade!]?.name ?? upgrade} for 3 Stone.`, player.id);
+    advanceTurnOrEndActions(state);
+    return state;
+  }
+
+  if (command.type === 'STONE_REPLACE' || command.type === 'STONE_CULL') {
     const index = command.cardIndex;
     const card = player.hand[index];
     if (!Number.isInteger(index) || !card) throw new Error('Invalid card index.');
-    const cost = { REST_CARD: 0, STONE_REPLACE: 1, STONE_CULL: 2, STONE_UPGRADE: 3 }[command.type];
+    const cost = command.type === 'STONE_REPLACE' ? 1 : 2;
     if (player.resources.lore < cost) throw new Error('Not enough Stone.');
-    const remove = command.type === 'STONE_CULL' || (command.type === 'STONE_UPGRADE' && command.remove);
+    const remove = command.type === 'STONE_CULL';
     if (remove && card === 'unrest') throw new Error('Unrest cannot be removed.');
     player.hand.splice(index, 1);
     if (!remove) player.activeCards.push(card);
     player.resources.lore -= cost;
-    if (command.type === 'STONE_UPGRADE') {
-      const upgrades = player.clanUpgradesLeft ?? [];
-      const pos = upgrades.indexOf(command.cardId);
-      if (pos < 0) throw new Error('Unavailable upgrade.');
-      player.hand.push(upgrades.splice(pos, 1)[0]!);
-    } else if (cost) {
-      if (player.drawPile.length + player.discardPile.length < cost) throw new Error('Too few cards to draw.');
-      drawCards(state, player, cost);
-    }
+    if (player.drawPile.length + player.discardPile.length < cost) throw new Error('Too few cards to draw.');
+    drawCards(state, player, cost);
     addLog(state, `${player.name} ${remove ? 'removed' : 'set aside'} ${CARDS[card]?.name ?? card} for ${cost} Stone.`, player.id);
     advanceTurnOrEndActions(state);
     return state;

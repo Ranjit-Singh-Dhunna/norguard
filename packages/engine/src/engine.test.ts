@@ -150,6 +150,30 @@ describe('Northgard: Uncharted Lands: Core Rules Engine', () => {
     player.resources = baseResources;
   });
 
+  it('does not draw a creature when a new den joins a territory already occupied by one', () => {
+    const state = createGame([
+      { id: 'p1', name: 'Asta', clanId: 'stag' },
+      { id: 'p2', name: 'Bjorn', clanId: 'wolf' },
+    ], 33);
+    state.placedTiles = [{ tileId: 'tile_start_hub', x: 0, y: 0, rotation: 0 }];
+    state.regionUnits = {};
+    state.regionWarchief = {};
+    state.creatures = [];
+    refreshBoard(state);
+    const placement: PlacedTile = { tileId: 'tile_den_wolf_01', x: 0, y: 1, rotation: 0 };
+    const expanded = recomputeTerritories([...state.placedTiles, placement], {}, {}, [], []);
+    const den = Object.values(expanded).find(t => t.memberRegions.includes(regionKey(placement.tileId, 1, 'A')))!;
+    const anchor = den.memberRegions.find(key => key.startsWith('tile_start_hub#0:'))!;
+    expect(anchor).toBeDefined();
+    const territoryId = findTerritoryIdForRegionKey(state.territories, anchor)!;
+    state.creatures = [{ id: 'existing', kind: 'wolf', territoryId, denTerritoryId: territoryId, movedThisYear: false }];
+    state.pendingPrompt = { type: 'PLACE_TILE', playerId: 'p1', tileId: placement.tileId, validPlacements: [placement] };
+    const next = dispatchCommand(state, { type: 'PLACE_TILE', playerId: 'p1', placement });
+    expect(next.creatures.map(creature => creature.id)).toEqual(['existing']);
+    expect(next.creatures[0]?.territoryId).toBe(findTerritoryIdForRegionKey(next.territories, regionKey(placement.tileId, 1, 'A')));
+    expect(next.creatureDeck).toEqual(state.creatureDeck);
+  });
+
   it('spawns a creature on the Bear Hollow Den and moves it during Creature Phase ignoring rough borders', () => {
     const state = createGame(
       [
@@ -903,9 +927,12 @@ describe('Northgard: Uncharted Lands: Core Rules Engine', () => {
 
     expect(state.currentPlayerId).toBe('p2');
     state.currentPlayerId = 'p1';
-    state = dispatchCommand(state, { type: 'STONE_UPGRADE', playerId: 'p1', cardIndex: 0, cardId: state.players[0]!.clanUpgradesLeft![0]! });
+    const handBeforeUpgrade = [...state.players[0]!.hand];
+    const upgradeId = state.players[0]!.clanUpgradesLeft![0]!;
+    state = dispatchCommand(state, { type: 'STONE_UPGRADE', playerId: 'p1', cardId: upgradeId });
     expect(state.players[0]!.resources.lore).toBe(0);
-    expect(state.players[0]!.hand).toHaveLength(3);
+    expect(state.players[0]!.hand).toEqual([...handBeforeUpgrade, upgradeId]);
+    expect(state.currentPlayerId).toBe('p2');
 
     // Projected state exposes exact sub-region units
     const view = projectStateForPlayer(state, 'p1');
