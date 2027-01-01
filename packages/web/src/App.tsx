@@ -63,6 +63,14 @@ const PHASE_LABELS: Record<string, string> = {
 const ROTATIONS: Rotation[] = [0, 90, 180, 270];
 const EMPTY_ID_SET = new Set<string>();
 
+function readRoomToken(code: string): string | undefined {
+  try {
+    return window.sessionStorage.getItem(`norguard_token_${code}`) ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function normalizeWsUrl(raw: string): string {
   const trimmed = raw.trim().replace(/\/+$/, '');
   if (!trimmed) return '';
@@ -82,7 +90,8 @@ function getInitialServerUrl(): string {
     return normalizeWsUrl(envUrl);
   }
   if (typeof window !== 'undefined') {
-    const saved = window.localStorage.getItem('norguard_server_url');
+    let saved: string | null = null;
+    try { saved = window.localStorage.getItem('norguard_server_url'); } catch { /* Storage is optional. */ }
     if (saved && saved.trim()) return normalizeWsUrl(saved);
     const host = window.location.hostname;
     if (host === 'localhost' || host === '127.0.0.1' || (legacyClient && window.location.protocol === 'http:')) {
@@ -247,7 +256,7 @@ export function App() {
   const showError = (msg: string) => {
     soundManager.play('error', { volume: 0.75 });
     setErrorMsg(msg);
-    setTimeout(() => setErrorMsg((cur) => (cur === msg ? null : cur)), 4000);
+    if (!legacyClient) setTimeout(() => setErrorMsg((cur) => (cur === msg ? null : cur)), 4000);
   };
 
   const view: ProjectedGameState | null = onlineView;
@@ -351,6 +360,7 @@ export function App() {
       showError('Enter your multiplayer server URL (e.g. wss://your-server.onrender.com).');
       return;
     }
+    setErrorMsg(null);
     if (targetUrl !== serverUrl) setServerUrl(targetUrl);
     try {
       window.localStorage.setItem('norguard_server_url', targetUrl);
@@ -386,7 +396,14 @@ export function App() {
       return;
     }
     wsRef.current = ws;
+    const connectionTimer = window.setTimeout(() => {
+      if (wsRef.current !== ws || ws.readyState !== WebSocket.CONNECTING) return;
+      ws.close();
+      showError('The multiplayer server did not connect. Tap to try again.');
+    }, 45_000);
     ws.onopen = () => {
+      window.clearTimeout(connectionTimer);
+      if (wsRef.current !== ws) return;
       setConnStatus('connected');
       ws.send(JSON.stringify(payload));
     };
@@ -396,7 +413,11 @@ export function App() {
       if (msg.type === 'JOINED') {
         setOnlinePlayerId(msg.playerId);
         // sessionStorage is per-tab so two tabs on localhost can join as distinct players!
-        sessionStorage.setItem(`norguard_token_${msg.code}`, msg.token);
+        try {
+          sessionStorage.setItem(`norguard_token_${msg.code}`, msg.token);
+        } catch {
+          // A room can still be played if Safari blocks session storage.
+        }
         if (pendingInviteRecipientRef.current) {
           const target = pendingInviteRecipientRef.current;
           pendingInviteRecipientRef.current = null;
@@ -428,6 +449,7 @@ export function App() {
       }
     };
     ws.onclose = () => {
+      window.clearTimeout(connectionTimer);
       if (wsRef.current === ws) {
         wsRef.current = null;
         setConnStatus('idle');
@@ -446,7 +468,7 @@ export function App() {
         type: 'JOIN_ROOM',
         code: onlineLobby.code,
         name: onlineName.trim() || 'New Viking',
-        token: sessionStorage.getItem(`norguard_token_${onlineLobby.code}`) ?? undefined,
+        token: readRoomToken(onlineLobby.code),
       })}>
         {connStatus === 'connecting' ? 'Reconnecting…' : 'Connection lost · Reconnect'}
       </button>
@@ -628,7 +650,7 @@ export function App() {
       type: 'JOIN_ROOM',
       code,
       name: nameToUse,
-      token: sessionStorage.getItem(`norguard_token_${code}`) ?? undefined,
+      token: readRoomToken(code),
     });
   };
 
@@ -707,7 +729,7 @@ export function App() {
           </div>
         )}
 
-        {errorMsg && <div className="error-toast">{errorMsg}</div>}
+        {!legacyClient && errorMsg && <div className="error-toast">{errorMsg}</div>}
         <div className="lobby-card pure-nordic-card" style={{ position: 'relative', zIndex: 2 }}>
           <div className="lobby-header pure-nordic-head">
             <div className="lobby-ornament" aria-hidden="true">
@@ -720,6 +742,7 @@ export function App() {
           </div>
 
           <div className="lobby-section">
+            {legacyClient && errorMsg && <p role="alert">{errorMsg}</p>}
             {connStatus === 'connecting' && (
               <div style={{ fontSize: 12, color: 'var(--gold)', textAlign: 'center', marginBottom: 4 }}>
                 Connecting... free hosts may take ~30s to wake up.
@@ -752,14 +775,14 @@ export function App() {
                           type: 'JOIN_ROOM',
                           code,
                           name: onlineName,
-                          token: sessionStorage.getItem(`norguard_token_${code}`) ?? undefined,
+                          token: readRoomToken(code),
                         });
                       } else {
                         connectAndSend({ type: 'CREATE_ROOM', name: onlineName });
                       }
                     }}
                   >
-                    Start
+                    {joinCode.trim() ? 'Join Room' : 'Create Room'}
                   </button>
                 </div>
               </>
@@ -803,7 +826,7 @@ export function App() {
                     disabled={onlineLobby.players.length < 2}
                     onClick={() => wsRef.current?.send(JSON.stringify({ type: 'START_GAME', maxYears: matchYears }))}
                   >
-                    Begin Match
+                    {onlineLobby.players.length < 2 ? 'Waiting for another player' : 'Begin Match'}
                   </button>
                   </>
                 )}
