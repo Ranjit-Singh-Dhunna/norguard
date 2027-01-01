@@ -729,8 +729,8 @@ export function App() {
   // Pure aesthetic Nordic landing page over live sunlit sea, ships & fjord backdrop!
   if (!view) {
     return (
-      <div className="lobby-screen pure-nordic">
-        {!legacyClient && <LandingBackdrop3D />}
+      <div className={`lobby-screen pure-nordic${lowGraphics ? ' low-graphics' : ''}`}>
+        {!legacyClient && !lowGraphics && <LandingBackdrop3D />}
         {showGuide && <GuideModal onClose={() => setShowGuide(false)} />}
         {showFriends && (
           <FriendsDrawer
@@ -757,7 +757,16 @@ export function App() {
           >
             i
           </button>
-          <AudioToggle variant="landing" />
+          {!legacyClient && <button
+            type="button"
+            className={`landing-pill-btn ${lowGraphics ? 'active' : ''}`}
+            aria-pressed={lowGraphics}
+            onClick={toggleGraphics}
+            title="Use simpler water and turn off scenery and animation effects"
+          >
+            Low graphics
+          </button>}
+          {!legacyClient && <AudioToggle variant="landing" />}
           <button
             className={`landing-pill-btn ${showFriends ? 'active' : ''}`}
             onClick={() => setShowFriends((v) => !v)}
@@ -891,7 +900,7 @@ export function App() {
                   <>
                   <label>
                     Match length{' '}
-                    <select value={matchYears} onChange={event => setMatchYears(event.target.value === '10' ? 10 : 7)}>
+                    <select className="match-length-select" value={matchYears} onChange={event => setMatchYears(event.target.value === '10' ? 10 : 7)}>
                       <option value={7}>7 years</option>
                       <option value={10}>10 years</option>
                     </select>

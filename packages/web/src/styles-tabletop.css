@@ -2573,3 +2573,20 @@ body {
   transition-duration: 0s !important;
   backdrop-filter: none !important;
 }
+
+.lobby-room-panel .match-length-select,
+.lobby-room-panel .match-length-select option {
+  color-scheme: light;
+  color: #1a2d3a;
+  background: #faf4e8;
+}
+
+.lobby-room-panel .match-length-select {
+  border: 1px solid #776c58;
+  font-weight: 700;
+}
+
+.lobby-room-panel .match-length-select:focus {
+  outline: 2px solid #17687a;
+  outline-offset: 2px;
+}
