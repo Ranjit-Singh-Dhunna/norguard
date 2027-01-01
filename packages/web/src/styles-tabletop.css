@@ -2510,3 +2510,58 @@ body {
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
 }
+
+/* Image-free cards for the legacy client. */
+.nc-card.nc-legacy-card {
+  width: 142px !important;
+  height: auto !important;
+  min-height: 108px;
+  flex: 0 0 auto;
+  vertical-align: top;
+}
+.nc-card.nc-legacy-card.variant-market {
+  width: 166px !important;
+}
+.nc-legacy-card .nc-frame {
+  min-height: 108px;
+  height: auto;
+  border-radius: 10px !important;
+}
+.nc-legacy-header {
+  padding: 6px 7px;
+  background: var(--deck-accent, #1c6e80);
+}
+.nc-legacy-tags {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.nc-legacy-card .nc-body.hd-mode.badges-only {
+  display: block;
+  padding: 8px 7px 9px !important;
+}
+.nc-legacy-card .nc-title {
+  font-family: Georgia, serif !important;
+  font-size: 16px !important;
+  margin-bottom: 6px !important;
+}
+.nc-legacy-card .nc-seq-item {
+  margin: 2px;
+}
+.legacy-client .tt-hand-zone {
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 4px 8px 0;
+}
+.legacy-client .tt-hand-fan,
+.legacy-client .tt-hand-zone:hover .tt-hand-fan,
+.legacy-client .tt-hand-zone:focus-within .tt-hand-fan {
+  justify-content: flex-start;
+  align-items: flex-end;
+  flex-shrink: 0;
+  transform: none;
+}
+.legacy-client .tt-hand-fan > .nc-legacy-card {
+  margin-right: 6px;
+}

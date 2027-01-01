@@ -1629,7 +1629,7 @@ export function App() {
                   card={c}
                   variant="hand"
                   selected={stoneSelecting}
-                  style={{ transform: `translateY(${lift}px) rotate(${angle}deg)` }}
+                  style={legacyClient ? undefined : { transform: `translateY(${lift}px) rotate(${angle}deg)` }}
                   disabled={!isMyTurn || summaryOpen || (isUnrest && (stoneMode === 'none' || stoneMode === 'cull'))}
                   onClick={() => {
                     if (summaryOpen) return;

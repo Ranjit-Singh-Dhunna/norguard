@@ -130,6 +130,7 @@ export function NordicCard({
   style,
   onClick,
 }: NordicCardProps) {
+  const legacyCard = import.meta.env.VITE_LEGACY_CLIENT === 'true';
   const isUnrest = card.id === 'unrest';
   const deckLabel =
     card.deck === 'development'
@@ -146,19 +147,20 @@ export function NordicCard({
 
   return (
     <button
-      className={`nc-card deck-${card.deck} ${card.tier ? `tier-${card.tier}` : ''} variant-${variant} ${selected ? 'selected' : ''}`}
+      className={`nc-card ${legacyCard ? 'nc-legacy-card' : ''} deck-${card.deck} ${card.tier ? `tier-${card.tier}` : ''} variant-${variant} ${selected ? 'selected' : ''}`}
       style={style}
       disabled={disabled}
       onClick={onClick}
     >
       <div className="nc-frame">
-        {/* Full-bleed upper art window with floating glass badges */}
-        <div className="nc-hd-art">
-          {import.meta.env.VITE_LEGACY_CLIENT !== 'true' && (
-            <img src={assetUrl(getCardImage(card))} alt={card.name} draggable={false} />
+        <div className={legacyCard ? 'nc-legacy-header' : 'nc-hd-art'}>
+          {!legacyCard && (
+            <>
+              <img src={assetUrl(getCardImage(card))} alt={card.name} draggable={false} />
+              <div className="nc-hd-vignette" />
+            </>
           )}
-          <div className="nc-hd-vignette" />
-          <div className="nc-floating-tags">
+          <div className={legacyCard ? 'nc-legacy-tags' : 'nc-floating-tags'}>
             <span className="nc-deck-tag">{deckLabel}</span>
             {card.flash && (
               <span className="nc-flash-tag">
@@ -171,7 +173,7 @@ export function NordicCard({
 
         {/* Sleek sculpted dark-basalt body */}
         <div className="nc-body hd-mode badges-only">
-          <span className="nc-accent-line" aria-hidden="true" />
+          {!legacyCard && <span className="nc-accent-line" aria-hidden="true" />}
           <h4 className="nc-title">{card.name}</h4>
 
           <div className="nc-actions-row">
