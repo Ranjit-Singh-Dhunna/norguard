@@ -457,11 +457,14 @@ export function App() {
         showError(msg.message);
       }
     };
-    ws.onclose = () => {
+    ws.onclose = (event) => {
       window.clearTimeout(connectionTimer);
       if (wsRef.current === ws) {
         wsRef.current = null;
         setConnStatus('idle');
+        if (legacyClient && event.code !== 1000) {
+          setErrorMsg(current => current ?? `Multiplayer connection closed (code ${event.code}). Reconnect to resume.`);
+        }
       }
     };
     ws.onerror = () => {
