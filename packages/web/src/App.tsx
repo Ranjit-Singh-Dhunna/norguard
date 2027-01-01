@@ -233,6 +233,17 @@ export function App() {
   const [exploreRotation, setExploreRotation] = useState<Rotation>(0);
   const [combatFood, setCombatFood] = useState(0);
   const [combatUnits, setCombatUnits] = useState(1);
+  const [lowGraphics, setLowGraphics] = useState(() => {
+    if (legacyClient) return false;
+    try { return localStorage.getItem('norguard_graphics') === 'low'; }
+    catch { return false; }
+  });
+  const toggleGraphics = () => {
+    const next = !lowGraphics;
+    setLowGraphics(next);
+    try { localStorage.setItem('norguard_graphics', next ? 'low' : 'full'); }
+    catch { /* The current setting still applies. */ }
+  };
   const [boardMode, setBoardMode] = useState<'3d' | '2d'>(() => legacyClient || new URLSearchParams(window.location.search).get('board') === '2d' ? '2d' : '3d');
   const [showModels, setShowModels] = useState(false);
   const [showGuide, setShowGuide] = useState(false);
@@ -966,7 +977,7 @@ export function App() {
       : null;
 
   return (
-    <div className="app-shell fullscreen-world">
+    <div className={`app-shell fullscreen-world${lowGraphics ? ' low-graphics' : ''}`}>
       {errorMsg && <div className="error-toast">{errorMsg}</div>}
       {showGuide && <GuideModal onClose={() => setShowGuide(false)} />}
       {showModels && (
@@ -980,6 +991,8 @@ export function App() {
       <div className="world-canvas-layer">
         {boardMode === '3d' ? (
           <Board3DView
+            key={lowGraphics ? 'low' : 'full'}
+            lowGraphics={lowGraphics}
             state={view}
             sourceTerritoryIds={visibleSourceIds}
             destTerritoryIds={visibleDestIds}
@@ -1425,6 +1438,15 @@ export function App() {
             <button className="hud-icon-btn guide-i-btn" onClick={() => setShowGuide(true)} title="Game Guide & Rules">
               i
             </button>
+            {!legacyClient && <button
+              type="button"
+              className={`hud-log-toggle ${lowGraphics ? 'active' : ''}`}
+              aria-pressed={lowGraphics}
+              onClick={toggleGraphics}
+              title="Use simpler water and turn off scenery and animation effects"
+            >
+              Low graphics
+            </button>}
             {!legacyClient && <AudioToggle />}
             <button className="hud-icon-btn" onClick={toggleFullscreen} title="Toggle Fullscreen">
               ⛶

@@ -6,7 +6,7 @@ import * as THREE from 'three';
  * (catching selective bloom softly), and shimmering Norse aurora borealis in Winter/Dusk!
  */
 export function createSkyDome(): {
-  mesh: THREE.Mesh;
+  mesh: THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial>;
   uniforms: Record<string, THREE.IUniform>;
 } {
   const uniforms: Record<string, THREE.IUniform> = {

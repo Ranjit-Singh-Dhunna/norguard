@@ -49,6 +49,7 @@ export interface Board3DViewProps {
   onSelectPlacement: (placement: PlacedTile) => void;
   onSelectRotation?: (rotation: Rotation) => void;
   onSwitchTo2D: () => void;
+  lowGraphics?: boolean;
 }
 
 const CELL_SIZE = 2.5;
@@ -979,6 +980,7 @@ export function Board3DView({
   onSelectPlacement,
   onSelectRotation,
   onSwitchTo2D,
+  lowGraphics = false,
 }: Board3DViewProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const switchTo2DRef = useRef(onSwitchTo2D);
@@ -1170,17 +1172,17 @@ export function Board3DView({
     camera.position.set(0, 6.2, 7.6);
     cameraRef.current = camera;
 
-    const dpr = Math.min(window.devicePixelRatio || 1, 1.25);
+    const dpr = Math.min(window.devicePixelRatio || 1, lowGraphics ? 1 : 1.25);
     let renderer: THREE.WebGLRenderer;
     try {
-      renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+      renderer = new THREE.WebGLRenderer({ antialias: !lowGraphics, powerPreference: 'high-performance' });
     } catch {
       switchTo2DRef.current();
       return;
     }
     renderer.setPixelRatio(dpr);
     renderer.setSize(host.clientWidth || 800, host.clientHeight || 600);
-    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.enabled = !lowGraphics;
     renderer.shadowMap.type = THREE.PCFShadowMap;
     renderer.shadowMap.autoUpdate = false;
     renderer.shadowMap.needsUpdate = true;
@@ -1192,9 +1194,9 @@ export function Board3DView({
     host.appendChild(renderer.domElement);
 
     // Subtle real-time sky environment reflections without washing out bright snow/grass tiles!
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    const envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
-    scene.environment = envRT.texture;
+    const pmrem = lowGraphics ? null : new THREE.PMREMGenerator(renderer);
+    const envRT = pmrem?.fromScene(new RoomEnvironment(), 0.04);
+    if (envRT) scene.environment = envRT.texture;
     scene.environmentIntensity = 0.22;
 
     // Direct hardware rendering (no offscreen EffectComposer / UnrealBloomPass overhead!)
@@ -1220,8 +1222,8 @@ export function Board3DView({
     controlsRef.current = controls;
 
     // 1. Custom GLSL Nordic Sky Dome with Sun Disc, Horizon Glow & Winter Northern Lights!
-    const sky = createSkyDome();
-    scene.add(sky.mesh);
+    const sky = lowGraphics ? null : createSkyDome();
+    if (sky) scene.add(sky.mesh);
 
     // 2. Three-point Painterly Nordic Lighting (Golden Sun + Cool Fjord Fill + Crisp Bad North Rim!)
     const hemi = new THREE.HemisphereLight(initialMood.hemiSky, initialMood.hemiGround, initialMood.hemiIntensity);
@@ -1253,17 +1255,28 @@ export function Board3DView({
     scene.add(rim);
 
     // 3. Custom GLSL Stylized Nordic Fjord Water with Real-Time Planar Reflections & Shoreline Foam!
-    const nordicWater = createNordicWater();
-    nordicWater.setReflectionSize(initW, initH);
-    scene.add(nordicWater.mesh);
-    waterMaskUpdaterRef.current = nordicWater.updateIslandMask;
+    const nordicWater = lowGraphics ? null : createNordicWater();
+    const flatWater = lowGraphics ? new THREE.Mesh(
+      new THREE.PlaneGeometry(640, 640),
+      new THREE.MeshBasicMaterial({ color: 0x16435b }),
+    ) : null;
+    if (flatWater) {
+      flatWater.rotation.x = -Math.PI / 2;
+      flatWater.position.y = WATER_Y;
+      scene.add(flatWater);
+    }
+    if (nordicWater) {
+      nordicWater.setReflectionSize(initW, initH);
+      scene.add(nordicWater.mesh);
+    }
+    waterMaskUpdaterRef.current = nordicWater?.updateIslandMask ?? null;
 
     // 3b. Volumetric Crepuscular God-Ray Shafts aligned dynamically with the sun!
-    const volumetric = createVolumetricLightShafts();
-    scene.add(volumetric.group);
+    const volumetric = lowGraphics ? null : createVolumetricLightShafts();
+    if (volumetric) scene.add(volumetric.group);
 
     // 4. Living Nordic Archipelago (Snowy Fjord Mountains, Sea Stacks, Clouds, Flapping Birds & Longships!)
-    const livingEnv: AnimatedEnvHandle = buildLivingEnvironment(scene);
+    const livingEnv: AnimatedEnvHandle | null = lowGraphics ? null : buildLivingEnvironment(scene);
 
     // Particles completely removed per user request (no fake smoke, dust, or floating dots!).
     const dynamicGroup = new THREE.Group();
@@ -1437,7 +1450,7 @@ export function Board3DView({
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
-      nordicWater.setReflectionSize(w, h);
+      nordicWater?.setReflectionSize(w, h);
     };
     const ro = new ResizeObserver(onResize);
     ro.observe(host);
@@ -1458,7 +1471,7 @@ export function Board3DView({
       rafId = requestAnimationFrame(animate);
       if (document.hidden) return;
       // Cap at ~60 FPS on 120Hz ProMotion displays (cuts GPU/power/heat in half!)
-      if (nowMs - lastFrameAt < 15.5) return;
+      if (nowMs - lastFrameAt < (lowGraphics ? 32 : 15.5)) return;
       lastFrameAt = nowMs;
       frameIdx++;
       const dt = Math.min(clock.getDelta(), 0.05);
@@ -1472,15 +1485,17 @@ export function Board3DView({
         tmpColor.setHex(hex);
         (u.value as THREE.Color).lerp(tmpColor, lerpAmt);
       };
-      lerpUniformCol(sky.uniforms['uTopColor']!, mood.skyTop);
-      lerpUniformCol(sky.uniforms['uMidColor']!, mood.skyMid);
-      lerpUniformCol(sky.uniforms['uHorizonColor']!, mood.skyHorizon);
-      lerpUniformCol(sky.uniforms['uBottomColor']!, mood.skyBottom);
-      lerpUniformCol(sky.uniforms['uSunColor']!, mood.sunColor);
-      lerpUniformCol(sky.uniforms['uSunGlowColor']!, mood.sunGlowColor);
-      sky.uniforms['uTime']!.value = t;
-      sky.uniforms['uAuroraOpacity']!.value +=
-        (mood.auroraOpacity - (sky.uniforms['uAuroraOpacity']!.value as number)) * lerpAmt;
+      if (sky) {
+        lerpUniformCol(sky.uniforms['uTopColor']!, mood.skyTop);
+        lerpUniformCol(sky.uniforms['uMidColor']!, mood.skyMid);
+        lerpUniformCol(sky.uniforms['uHorizonColor']!, mood.skyHorizon);
+        lerpUniformCol(sky.uniforms['uBottomColor']!, mood.skyBottom);
+        lerpUniformCol(sky.uniforms['uSunColor']!, mood.sunColor);
+        lerpUniformCol(sky.uniforms['uSunGlowColor']!, mood.sunGlowColor);
+        sky.uniforms['uTime']!.value = t;
+        sky.uniforms['uAuroraOpacity']!.value +=
+          (mood.auroraOpacity - (sky.uniforms['uAuroraOpacity']!.value as number)) * lerpAmt;
+      }
 
       tmpSunPos.set(...mood.sunPos);
       sun.target.position.copy(bc);
@@ -1494,7 +1509,7 @@ export function Board3DView({
         sun.shadow.camera.bottom = -shadowHalf;
         sun.shadow.camera.updateProjectionMatrix();
       }
-      (sky.uniforms['uSunDir']!.value as THREE.Vector3).copy(tmpSunPos).normalize();
+      if (sky) (sky.uniforms['uSunDir']!.value as THREE.Vector3).copy(tmpSunPos).normalize();
       sun.color.lerp(tmpColor.setHex(mood.sunColor), lerpAmt);
       sun.intensity += (mood.sunIntensity - sun.intensity) * lerpAmt;
       hemi.color.lerp(tmpColor.setHex(mood.hemiSky), lerpAmt);
@@ -1511,25 +1526,27 @@ export function Board3DView({
       (scene.background as THREE.Color).copy(fog.color);
       renderer.toneMappingExposure += (mood.exposure - renderer.toneMappingExposure) * lerpAmt;
 
-      nordicWater.uniforms['uTime']!.value = t;
-      lerpUniformCol(nordicWater.uniforms['uDeepColor']!, mood.waterDeep);
-      lerpUniformCol(nordicWater.uniforms['uShallowColor']!, mood.waterShallow);
-      lerpUniformCol(nordicWater.uniforms['uFoamColor']!, mood.waterFoam);
-      lerpUniformCol(nordicWater.uniforms['uGlintColor']!, mood.waterGlint);
-      lerpUniformCol(nordicWater.uniforms['uSkyHorizonColor']!, mood.skyHorizon);
-      lerpUniformCol(nordicWater.uniforms['uFogColor']!, mood.fogColor);
-      nordicWater.uniforms['uFogNear']!.value = fog.near;
-      nordicWater.uniforms['uFogFar']!.value = fog.far;
-      (nordicWater.uniforms['uSunDir']!.value as THREE.Vector3).copy(tmpSunPos).normalize();
-      nordicWater.mesh.position.set(bc.x, WATER_Y, bc.z);
-      sky.mesh.position.set(bc.x, 0, bc.z);
+      if (nordicWater) {
+        nordicWater.uniforms['uTime']!.value = t;
+        lerpUniformCol(nordicWater.uniforms['uDeepColor']!, mood.waterDeep);
+        lerpUniformCol(nordicWater.uniforms['uShallowColor']!, mood.waterShallow);
+        lerpUniformCol(nordicWater.uniforms['uFoamColor']!, mood.waterFoam);
+        lerpUniformCol(nordicWater.uniforms['uGlintColor']!, mood.waterGlint);
+        lerpUniformCol(nordicWater.uniforms['uSkyHorizonColor']!, mood.skyHorizon);
+        lerpUniformCol(nordicWater.uniforms['uFogColor']!, mood.fogColor);
+        nordicWater.uniforms['uFogNear']!.value = fog.near;
+        nordicWater.uniforms['uFogFar']!.value = fog.far;
+        (nordicWater.uniforms['uSunDir']!.value as THREE.Vector3).copy(tmpSunPos).normalize();
+        nordicWater.mesh.position.set(bc.x, WATER_Y, bc.z);
+      }
+      sky?.mesh.position.set(bc.x, 0, bc.z);
 
       // Update volumetric lighting shafts along sun vector (softest in bright day, richest in dusk/sunset)
       const volStrength = mood.id === 'sunset' ? 0.19 : mood.id === 'creatures' ? 0.16 : mood.id === 'aurora' ? 0.1 : 0.13;
-      volumetric.update(t, tmpSunPos, bc, mood.sunGlowColor, volStrength);
+      volumetric?.update(t, tmpSunPos, bc, mood.sunGlowColor, volStrength);
 
       // Living archipelago world (ships & islands strictly stay outside placed tiles — zero particle effects!)
-      livingEnv.update(t, dt, bc, safeBoundsRef.current);
+      livingEnv?.update(t, dt, bc, safeBoundsRef.current);
 
       // Smooth WASD / Arrow camera panning across the archipelago
       const panAmount = dt * 6.8;
@@ -1574,7 +1591,7 @@ export function Board3DView({
       }
       if (camera.position.y < 1.35) camera.position.y = 1.35;
 
-      for (const a of animatedRefs.current) {
+      for (const a of lowGraphics ? [] : animatedRefs.current) {
         if (a.mode === 'bob') {
           a.obj.position.y = a.baseY + Math.sin(t * 2.8 + a.phase) * 0.085;
         } else if (a.mode === 'breathe') {
@@ -1846,11 +1863,15 @@ export function Board3DView({
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       renderer.domElement.removeEventListener('pointermove', onPointerMove);
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
-      livingEnv.dispose();
-      volumetric.dispose();
-      nordicWater.dispose();
-      envRT.dispose();
-      pmrem.dispose();
+      livingEnv?.dispose();
+      volumetric?.dispose();
+      nordicWater?.dispose();
+      sky?.mesh.geometry.dispose();
+      sky?.mesh.material.dispose();
+      flatWater?.geometry.dispose();
+      flatWater?.material.dispose();
+      envRT?.dispose();
+      pmrem?.dispose();
       controls.dispose();
       renderer.dispose();
     };
@@ -2000,7 +2021,7 @@ export function Board3DView({
 
       // 2.2s crisp VERTICAL tile placement — track newly placed regions so resources & creatures WAIT until landed!
       const tKey = `${idx}:${pt.tileId}:${pt.x}:${pt.y}`;
-      const isNewTile = !isInitialTiles && !prevTileKeys.has(tKey);
+      const isNewTile = !lowGraphics && !isInitialTiles && !prevTileKeys.has(tKey);
       if (isNewTile) {
         tileGroup.position.y = 3.4;
         animatedRefs.current.push({
@@ -2561,7 +2582,7 @@ export function Board3DView({
         const beacon = build3DPointerBeacon(isDest ? 0x38bdf8 : 0xfacc15, c.x, topY + yOff, c.z);
         group.add(beacon.group);
         animatedRefs.current.push({ obj: beacon.arrow, mode: 'bob', baseY: 0.92, phase: c.x + c.z });
-      } else if (selectedTerritoryId === t.id) {
+      } else if (!lowGraphics && selectedTerritoryId === t.id) {
         const rippleColor = parseInt((highlightColor ?? '#7dd3fc').replace('#', ''), 16) || 0x7dd3fc;
         // Animated waterflow ripple rings in the active player's clan color!
         for (const rk of t.memberRegions) {
@@ -2576,7 +2597,7 @@ export function Board3DView({
           group.add(wave);
           animatedRefs.current.push({ obj: wave, mode: 'ripple', baseY: topY + 0.018, phase: seeded(rp.x * 3 + rp.z) });
         }
-      } else if (t.isClosed && recentClosedIds.has(t.id)) {
+      } else if (!lowGraphics && t.isClosed && recentClosedIds.has(t.id)) {
         // Temporary celebratory badge only: never clutters the board permanently!
         const badge = makePillSprite(`Closed +${t.closedFame}★`, '#1a150e', '#fde047', '#e5b84b');
         badge.position.set(c.x, topY + 1.08, c.z);
@@ -2649,7 +2670,7 @@ export function Board3DView({
 
         // Real-life 3.2s bottom-up construction: timber scaffolding rises first, then walls/roof assemble upward!
         const bKey = `${b.regionKey}:${b.defId}`;
-        if (!isInitialBuildings && !prevBuildingKeys.has(bKey)) {
+        if (!lowGraphics && !isInitialBuildings && !prevBuildingKeys.has(bKey)) {
           const builtBox = new THREE.Box3().setFromObject(clone);
           const minWorldY = builtBox.min.y;
           const maxWorldY = builtBox.max.y;
@@ -2743,14 +2764,14 @@ export function Board3DView({
       const hasUnits = Object.values(t.units).some((n) => n > 0);
       const zOff = hasUnits ? -0.34 : 0;
 
-      const evIdx = creatureReplay
+      const evIdx = !lowGraphics && creatureReplay
         ? creatureReplay.events.findIndex((ev) => ev.creatureId === cr.id)
         : -1;
       const replayEv = evIdx >= 0 && creatureReplay ? creatureReplay.events[evIdx]! : null;
       const isWaitingToMove = Boolean(replayEv && creatureReplay && evIdx > creatureReplay.activeIndex);
       const isAnimatingMove = Boolean(
         replayEv && creatureReplay && evIdx === creatureReplay.activeIndex,
-      ) || Boolean(!creatureReplay && activeCreatureMove && activeCreatureMove.creatureId === cr.id);
+      ) || Boolean(!lowGraphics && !creatureReplay && activeCreatureMove && activeCreatureMove.creatureId === cr.id);
       const activeEv = replayEv ?? (activeCreatureMove?.creatureId === cr.id ? activeCreatureMove : null);
 
       loadGlbPrototype(`creature_${cr.kind}`).then((proto) => {
@@ -2846,7 +2867,7 @@ export function Board3DView({
         }
 
         // Delay creatures sitting on a newly placed tile until the tile finishes landing (~2.2s)!
-        const onNewTile = !isInitialTiles && t.memberRegions.some((mrk) => {
+        const onNewTile = !lowGraphics && !isInitialTiles && t.memberRegions.some((mrk) => {
           const idxStr = mrk.split(':')[1];
           const pIdx = Number(idxStr);
           const ptd = Number.isFinite(pIdx) ? state.placedTiles[pIdx] : undefined;
@@ -2867,7 +2888,7 @@ export function Board3DView({
 
         // Hook articulated creature battle animation when fighting in the active battle!
         const ab = state.activeBattle;
-        if (ab && ab.creatureId === cr.id) {
+        if (!lowGraphics && ab && ab.creatureId === cr.id) {
           const bt = state.territories[ab.territoryId];
           const bp = bt ? worldFromSvg(bt.centroid.x, bt.centroid.y) : cp;
           const clashDir = new THREE.Vector3(bp.x - creatureGroup.position.x, 0, bp.z - creatureGroup.position.z);
@@ -2953,7 +2974,7 @@ export function Board3DView({
     }
     prevUnitWorldRef.current = nextUnitsMap;
 
-    const battleTid = state.activeBattle?.territoryId ?? null;
+    const battleTid = lowGraphics ? null : state.activeBattle?.territoryId ?? null;
     const battleCenter = battleTid && state.territories[battleTid]
       ? worldFromSvg(state.territories[battleTid]!.centroid.x, state.territories[battleTid]!.centroid.y)
       : null;
@@ -3065,7 +3086,7 @@ export function Board3DView({
 
           // Select grounded animation: Articulated Weapon Clash > Disk-Hidden March > Grounded Muster > Idle Breathe!
           const prevCount = prevUnitsMap?.get(uKey)?.count ?? 0;
-          const increased = !isInitialUnits && count > prevCount;
+          const increased = !lowGraphics && !isInitialUnits && count > prevCount;
           const fromPool = decreasedByPlayer.get(pid);
           const marchSource = increased && fromPool && fromPool.length > 0 ? fromPool.shift()! : null;
 

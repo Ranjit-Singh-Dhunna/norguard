@@ -2565,3 +2565,11 @@ body {
 .legacy-client .tt-hand-fan > .nc-legacy-card {
   margin-right: 6px;
 }
+
+.low-graphics *,
+.low-graphics *::before,
+.low-graphics *::after {
+  animation-duration: 0s !important;
+  transition-duration: 0s !important;
+  backdrop-filter: none !important;
+}
