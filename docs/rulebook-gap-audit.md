@@ -4,7 +4,7 @@ The [public rules reference](https://www.rulespal.com/northgard-uncharted-lands/
 
 ## Changes in this pass
 
-- Interactive players choose among legal starting tiles twice. Unused tiles return to the deck. A replacement is offered if a hand is blocked. Starting supplies follow seat order.
+- Each player chooses and places one legal starting tile during interactive setup. Unused tiles return to the deck. A replacement is offered if a hand is blocked. Starting supplies follow seat order.
 - The market advances from early to advanced to achievements. Long matches refill tiers from a fresh shuffled batch of the game's own cards.
 - Stone actions consume a turn. Rest sets a card aside. Swapping keeps the spent card out of the draw pool. Upgrades require a hand card and a remaining clan upgrade.
 - Buildings follow occupation. Vacated buildings have no owner. A contested building retains its defending owner until combat resolves. Triangle slots accept small buildings. New construction cannot duplicate a type within a territory. Merged Training Camps each contribute once per recruit action.

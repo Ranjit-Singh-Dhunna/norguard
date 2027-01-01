@@ -559,7 +559,7 @@ describe('Northgard: Uncharted Lands: Core Rules Engine', () => {
     expect(state.placedTiles).toHaveLength(1); // Only 1 center tile!
     expect(state.pendingPrompt?.type).toBe('SETUP_PLACE_TILE');
 
-    for (const pid of ['p1', 'p2', 'p3', 'p1', 'p2', 'p3']) {
+    for (const pid of ['p1', 'p2', 'p3']) {
       expect(state.pendingPrompt?.type).toBe('SETUP_PLACE_TILE');
       expect(state.pendingPrompt?.playerId).toBe(pid);
       const prTile = state.pendingPrompt!.type === 'SETUP_PLACE_TILE' ? state.pendingPrompt! : null;
@@ -580,7 +580,7 @@ describe('Northgard: Uncharted Lands: Core Rules Engine', () => {
 
     expect(state.phase).toBe('actions');
     expect(state.year).toBe(1);
-    expect(state.placedTiles).toHaveLength(7); // two outposts each
+    expect(state.placedTiles).toHaveLength(4); // center tile plus one outpost per player
     // Every starting tile placed during Setup must be strictly 1x1!
     for (const pt of state.placedTiles) {
       expect(TILES[pt.tileId]!.cells.length).toBe(1);
@@ -1296,11 +1296,11 @@ describe('Outposts, markets and winter', () => {
     return game;
   }
 
-  it('offers only legal draft switches and keeps both setup rounds playable', () => {
+  it('offers legal tile choices and places one starting tile per player', () => {
     for (const seed of [1,7,19]) {
       let game = createGame([...seats, ...['c','d','e'].map(id => ({ id, name: id, clanId: 'stag' as const }))], seed, { interactiveSetup: true });
       expect(game.players.map(p => p.resources.food)).toEqual([2,2,2,3,3]);
-      for (let n = 0; n < 10; n++) {
+      for (let n = 0; n < game.players.length; n++) {
         const pr = game.pendingPrompt!;
         if (pr.type !== 'SETUP_PLACE_TILE') throw new Error('Expected a setup tile');
         const playerId = pr.playerId;
@@ -1315,6 +1315,7 @@ describe('Outposts, markets and winter', () => {
         game = dispatchCommand(game, { type: 'SETUP_PLACE_UNITS', playerId, territoryId: units.validTerritoryIds[0]! });
       }
       expect(game.phase).toBe('actions');
+      expect(game.placedTiles).toHaveLength(1 + game.players.length);
       expect(game.tileDeck.length + game.placedTiles.length).toBe(35);
     }
   });

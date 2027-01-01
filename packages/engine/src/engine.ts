@@ -335,7 +335,7 @@ export function createGame(
     pendingPrompt: null,
     activeCardQueue: [],
     setupHands: {},
-    setupQueue: config.interactiveSetup ? [...players, ...players].map(p => p.id) : [],
+    setupQueue: config.interactiveSetup ? players.map(p => p.id) : [],
     creaturePhaseQueue: [],
     respawnQueue: [],
     winterQueue: [],
@@ -1804,7 +1804,7 @@ export function dispatchCommand(currentState: GameState, command: GameCommand): 
           addLog(state, `${pl.name} deployed Kaija, the Armored Bear!`, pl.id);
         }
         refreshBoard(state);
-        if (!state.setupQueue.includes(pl.id)) pl.reserveUnits -= prompt.amount;
+        pl.reserveUnits -= prompt.amount;
         addLog(state, `${pl.name} deployed ${prompt.amount} starting warriors in ${t.name}.`, pl.id);
         state.pendingPrompt = null;
         promptNextSetupPlayer(state);
