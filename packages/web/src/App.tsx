@@ -77,6 +77,29 @@ function readSavedLegacyRoom(): string {
   catch { return ''; }
 }
 
+const LEGACY_RECOVERY_KEY = 'norguard_legacy_recovery';
+
+function readLegacyRecovery(server: string): { code: string; token: string } | null {
+  if (!legacyClient) return null;
+  try {
+    const saved = JSON.parse(window.localStorage.getItem(LEGACY_RECOVERY_KEY) ?? 'null');
+    if (saved?.server === server && typeof saved.code === 'string' && typeof saved.token === 'string') return saved;
+  } catch {
+    // Safari can block storage or restore invalid data.
+  }
+  return null;
+}
+
+function forgetLegacyRoom(server: string, code: string | undefined) {
+  if (!legacyClient || !code) return;
+  try {
+    if (readSavedLegacyRoom() === code) sessionStorage.removeItem('norguard_last_room');
+  } catch { /* Storage is optional. */ }
+  try {
+    if (readLegacyRecovery(server)?.code === code) localStorage.removeItem(LEGACY_RECOVERY_KEY);
+  } catch { /* Storage is optional. */ }
+}
+
 function normalizeWsUrl(raw: string): string {
   const trimmed = raw.trim().replace(/\/+$/, '');
   if (!trimmed) return '';
@@ -427,6 +450,11 @@ export function App() {
         } catch {
           // A room can still be played if Safari blocks session storage.
         }
+        if (legacyClient) {
+          try {
+            localStorage.setItem(LEGACY_RECOVERY_KEY, JSON.stringify({ server: targetUrl, code: msg.code, token: msg.token }));
+          } catch { /* Storage is optional. */ }
+        }
         if (pendingInviteRecipientRef.current) {
           const target = pendingInviteRecipientRef.current;
           pendingInviteRecipientRef.current = null;
@@ -480,19 +508,21 @@ export function App() {
   useEffect(() => {
     if (triedLegacyResume.current || !legacyClient) return;
     triedLegacyResume.current = true;
-    if (new URLSearchParams(window.location.search).get('room')) return;
     const code = readSavedLegacyRoom();
+    const invitedRoom = new URLSearchParams(window.location.search).get('room')?.trim().toUpperCase();
+    if (invitedRoom && invitedRoom !== code) return;
     const token = code ? readRoomToken(code) : undefined;
     if (token) connectAndSendRef.current({ type: 'JOIN_ROOM', code, token, name: 'Returning player' });
   }, []);
 
+  const legacyRecovery = readLegacyRecovery(normalizeWsUrl(serverUrl));
   const reconnectNotice = onlineLobby && connStatus !== 'connected' ? (
     <div role="status" style={{ position: 'fixed', top: 12, left: '50%', transform: 'translateX(-50%)', zIndex: 3000 }}>
       <button disabled={connStatus === 'connecting'} onClick={() => connectAndSend({
         type: 'JOIN_ROOM',
         code: onlineLobby.code,
         name: onlineName.trim() || 'New Viking',
-        token: readRoomToken(onlineLobby.code),
+        token: readRoomToken(onlineLobby.code) ?? (legacyRecovery?.code === onlineLobby.code ? legacyRecovery.token : undefined),
       })}>
         {connStatus === 'connecting' ? 'Reconnecting…' : 'Connection lost · Reconnect'}
       </button>
@@ -624,9 +654,7 @@ export function App() {
           onComplete={() => {}}
           onCancel={() => {
             setOnlineLobby(null);
-                  if (legacyClient) {
-                    try { sessionStorage.removeItem('norguard_last_room'); } catch { /* Storage is optional. */ }
-                  }
+                  forgetLegacyRoom(normalizeWsUrl(serverUrl), onlineLobby?.code);
             setOnlinePlayerId(null);
           }}
           online={{
@@ -791,6 +819,16 @@ export function App() {
                   value={joinCode}
                   onChange={(e) => setJoinCode(e.target.value)}
                 />
+                {legacyRecovery && (
+                  <button disabled={connStatus === 'connecting'} onClick={() => connectAndSend({
+                    type: 'JOIN_ROOM',
+                    code: legacyRecovery.code,
+                    token: legacyRecovery.token,
+                    name: 'Returning player',
+                  })}>
+                    Resume game · {legacyRecovery.code}
+                  </button>
+                )}
                 <div className="lobby-actions">
                   <button
                     className="primary start-cta"
@@ -1396,9 +1434,7 @@ export function App() {
               onClick={() => {
                 setOnlineView(null);
                 setOnlineLobby(null);
-                  if (legacyClient) {
-                    try { sessionStorage.removeItem('norguard_last_room'); } catch { /* Storage is optional. */ }
-                  }
+                  forgetLegacyRoom(normalizeWsUrl(serverUrl), onlineLobby?.code);
               }}
               title="Exit to Lobby"
             >
@@ -1577,9 +1613,7 @@ export function App() {
                   setSummaryStepIdx(0);
                   setOnlineView(null);
                   setOnlineLobby(null);
-                  if (legacyClient) {
-                    try { sessionStorage.removeItem('norguard_last_room'); } catch { /* Storage is optional. */ }
-                  }
+                  forgetLegacyRoom(normalizeWsUrl(serverUrl), onlineLobby?.code);
                 }}
               >
                 Play Again
