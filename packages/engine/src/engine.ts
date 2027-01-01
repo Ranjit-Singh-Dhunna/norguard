@@ -772,7 +772,10 @@ function beginCreaturePhase(state: GameState) {
   state.phase = 'creatures';
   state.lastYearSummary = { year: state.year, players: [], creaturesMoved: [], creatureMoveEvents: [] };
   for (const c of state.creatures) c.movedThisYear = false;
-  state.creaturePhaseQueue = state.creatures.map((c) => c.id);
+  state.creaturePhaseQueue = [
+    ...state.creatures.filter(c => c.kind !== 'fallen_valkyrie'),
+    ...state.creatures.filter(c => c.kind === 'fallen_valkyrie'),
+  ].map(c => c.id);
   if (state.config.creaturesEnabled && state.creaturePhaseQueue.length > 0) {
     addLog(state, `--- Creature Phase (Year ${state.year}) ---`);
   }
@@ -1255,10 +1258,12 @@ function continueActiveCardQueue(state: GameState, playerId: string) {
     }
 
     if (action.type === 'scorch') {
+      const markedTerritory = scorched(state);
       const targets = new Set<string>();
       for (const id of getPlayerOccupiedTerritoryIds(state, playerId)) {
         for (const adj of state.territories[id]!.adjacent) {
-          if (adj.border !== 'impassable' && state.territories[adj.territoryId]?.ownerId !== playerId) targets.add(adj.territoryId);
+          if (adj.border !== 'impassable' && adj.territoryId !== markedTerritory &&
+              state.territories[adj.territoryId]?.ownerId !== playerId) targets.add(adj.territoryId);
         }
       }
       if (!targets.size) continue;

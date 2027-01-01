@@ -971,7 +971,11 @@ export function BoardView({
             return (
               <g key={`ov-${t.id}`}>
                 {state.scorchedTerritoryId === t.id && (
-                  <text x={x} y={y + 30} textAnchor="middle" fontSize="10" fill="#ffb560" stroke="#351a10" strokeWidth="2" paintOrder="stroke" pointerEvents="none">Snake · Scorched</text>
+                  <g transform={`translate(${x}, ${y + 27})`}>
+                    <title>Scorched Earth · Clan of the Snake · +1 combat strength here</title>
+                    <circle r="8" fill="#302923" stroke="#a56c3f" strokeWidth="1" />
+                    <path d="M-3 5 C-7 1 7 2 3 -1 S-5 -4 2 -5" fill="none" stroke="#e5a351" strokeWidth="1.6" strokeLinecap="round" />
+                  </g>
                 )}
                 {Object.values(t.warchief ?? {}).some(count => count > 0) && (
                   <g transform={`translate(${x}, ${y - 22})`} pointerEvents="none">

@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   type ClanId,
   type CreatureMoveEvent,
@@ -213,11 +213,12 @@ export function App() {
   const [copiedCode, setCopiedCode] = useState(false);
   const autoPassTriggeredRef = useRef<string | null>(null);
 
-  useEffect(() => {
+  const latestLogId = onlineView?.log[onlineView.log.length - 1]?.id;
+  useLayoutEffect(() => {
     if (showLog && logListRef.current) {
       logListRef.current.scrollTop = logListRef.current.scrollHeight;
     }
-  }, [showLog, onlineView?.log.length]);
+  }, [showLog, latestLogId]);
 
   const copyRoomCode = (code: string) => {
     const done = () => {
@@ -478,6 +479,8 @@ export function App() {
       pr.type === 'CHOOSE_RETREAT'
     ) {
       pr.validTerritoryIds.forEach((id) => dst.add(id));
+    } else if (pr.type === 'SCORCH') {
+      pr.targets.forEach(id => dst.add(id));
     } else if (pr.type === 'CHOOSE_BUILD') {
       // Yellow slot beacons only: never emit blue territory pointers while building!
       void dst;
@@ -523,6 +526,8 @@ export function App() {
       sendCommand({ type: 'RESPAWN_UNITS', territoryId: tid, deployChief });
     } else if (pr.type === 'CREATURE_TARGET' && pr.validTerritoryIds.includes(tid)) {
       sendCommand({ type: 'CREATURE_TARGET', territoryId: tid });
+    } else if (pr.type === 'SCORCH' && pr.targets.includes(tid)) {
+      sendCommand({ type: 'SCORCH', target: tid });
     } else if (pr.type === 'CHOOSE_RETREAT' && pr.validTerritoryIds.includes(tid)) {
       sendCommand({ type: 'CHOOSE_RETREAT', territoryId: tid });
     } else if (pr.type === 'CHOOSE_MOVE') {
@@ -1061,9 +1066,13 @@ export function App() {
                   <button disabled={!offer.length} onClick={() => setOffer([])}>Clear offer</button>
                   <button onClick={() => { setOffer([]); sendCommand({ type: 'SKIP_ACTION' }); }}>Finish trading</button>
                 </div>}
-                {prompt.type === 'SCORCH' && <>
-                  <b>Mark an adjacent territory</b>
-                  {prompt.targets.map(target => <button key={target} disabled={!isMyPrompt} onClick={() => sendCommand({ type: 'SCORCH', target })}>{view.territories[target]?.name}</button>)}
+                {prompt.type === 'SCORCH' && isMyPrompt && <>
+                  <b>{view.scorchedTerritoryId ? 'Move the Scorched Earth token' : 'Place the Scorched Earth token'}</b>
+                  <span>Choose a highlighted territory on the board or from this list.</span>
+                  {prompt.targets.map(target => <button key={target} onClick={() => sendCommand({ type: 'SCORCH', target })}>{view.territories[target]?.name}</button>)}
+                  <button onClick={() => sendCommand({ type: 'SKIP_ACTION' })}>
+                    {view.scorchedTerritoryId ? 'Keep current territory' : 'Skip placement'}
+                  </button>
                 </>}
                 {prompt.type === 'RAID' && <>
                   <b>Take one resource from the marked harvest</b>

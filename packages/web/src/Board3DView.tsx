@@ -2514,9 +2514,33 @@ export function Board3DView({
     for (const t of Object.values(state.territories)) {
       const c = worldFromSvg(t.centroid.x, t.centroid.y);
       if (state.scorchedTerritoryId === t.id) {
-        const marker = makePillSprite('Snake · Scorched', '#351a10', '#ffb560', '#9a431f');
-        marker.position.set(c.x, topY + 0.48, c.z);
+        const marker = new THREE.Group();
+        marker.position.set(c.x, topY + 0.035, c.z);
+        const stone = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.15, 0.18, 0.07, 8),
+          new THREE.MeshStandardMaterial({ color: 0x302923, roughness: 0.9 }),
+        );
+        const serpent = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(-0.06, 0.043, 0.09),
+          new THREE.Vector3(0.065, 0.043, 0.045),
+          new THREE.Vector3(-0.065, 0.043, -0.02),
+          new THREE.Vector3(0.045, 0.043, -0.083),
+        ]);
+        const inlay = new THREE.Mesh(
+          new THREE.TubeGeometry(serpent, 14, 0.016, 5),
+          new THREE.MeshStandardMaterial({ color: 0xe5a351, metalness: 0.35, roughness: 0.48 }),
+        );
+        marker.add(stone, inlay);
+        marker.userData = {
+          territoryId: t.id,
+          hoverInfo: {
+            title: 'Scorched Earth',
+            tag: 'Clan of the Snake',
+            lines: [t.name, '+1 combat strength for Snake here'],
+          },
+        };
         group.add(marker);
+        pickablesRef.current.push(marker);
       }
       const isDest = !isBuildMode && destTerritoryIds.has(t.id);
       const isSource = !isBuildMode && sourceTerritoryIds.has(t.id);
