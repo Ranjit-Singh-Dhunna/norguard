@@ -116,7 +116,12 @@ export function App() {
   const [onlineName, setOnlineName] = useState('');
   const [joinCode, setJoinCode] = useState(() => {
     if (typeof window === 'undefined') return '';
-    return (new URLSearchParams(window.location.search).get('room') ?? '').trim().toUpperCase();
+    const invitedRoom = new URLSearchParams(window.location.search).get('room');
+    if (invitedRoom) return invitedRoom.trim().toUpperCase();
+    if (legacyClient) {
+      try { return sessionStorage.getItem('norguard_last_room') ?? ''; } catch { /* Storage is optional. */ }
+    }
+    return '';
   });
   const [showFriends, setShowFriends] = useState(false);
   const [socialAuthNotice, setSocialAuthNotice] = useState<AuthFeedback | null>(null);
@@ -415,6 +420,7 @@ export function App() {
         // sessionStorage is per-tab so two tabs on localhost can join as distinct players!
         try {
           sessionStorage.setItem(`norguard_token_${msg.code}`, msg.token);
+          if (legacyClient) sessionStorage.setItem('norguard_last_room', msg.code);
         } catch {
           // A room can still be played if Safari blocks session storage.
         }
@@ -600,6 +606,9 @@ export function App() {
           onComplete={() => {}}
           onCancel={() => {
             setOnlineLobby(null);
+                  if (legacyClient) {
+                    try { sessionStorage.removeItem('norguard_last_room'); } catch { /* Storage is optional. */ }
+                  }
             setOnlinePlayerId(null);
           }}
           online={{
@@ -1369,6 +1378,9 @@ export function App() {
               onClick={() => {
                 setOnlineView(null);
                 setOnlineLobby(null);
+                  if (legacyClient) {
+                    try { sessionStorage.removeItem('norguard_last_room'); } catch { /* Storage is optional. */ }
+                  }
               }}
               title="Exit to Lobby"
             >
@@ -1547,6 +1559,9 @@ export function App() {
                   setSummaryStepIdx(0);
                   setOnlineView(null);
                   setOnlineLobby(null);
+                  if (legacyClient) {
+                    try { sessionStorage.removeItem('norguard_last_room'); } catch { /* Storage is optional. */ }
+                  }
                 }}
               >
                 Play Again

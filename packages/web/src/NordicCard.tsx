@@ -154,7 +154,9 @@ export function NordicCard({
       <div className="nc-frame">
         {/* Full-bleed upper art window with floating glass badges */}
         <div className="nc-hd-art">
-          <img src={assetUrl(getCardImage(card))} alt={card.name} draggable={false} />
+          {import.meta.env.VITE_LEGACY_CLIENT !== 'true' && (
+            <img src={assetUrl(getCardImage(card))} alt={card.name} draggable={false} />
+          )}
           <div className="nc-hd-vignette" />
           <div className="nc-floating-tags">
             <span className="nc-deck-tag">{deckLabel}</span>
