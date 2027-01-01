@@ -9,18 +9,32 @@ export default defineConfig({
     react(),
     {
       name: 'legacy-startup-message',
-      transformIndexHtml(html) {
-        return html.replace(
+      transformIndexHtml: {
+        order: 'post',
+        handler(html) {
+          return html.replace(
           /<p id="legacy-help">[^\n]*<\/p>/,
-          '<p id="legacy-help">This is the iOS 9 edition. If startup stalls, reload this page.</p>' +
-          '<script>window.addEventListener("error", function (event) {' +
-          'var help = document.getElementById("legacy-help");' +
-          'if (help && event.message) help.textContent = "Legacy startup error: " + event.message;' +
-          '});</script>',
-        );
+          '<p id="legacy-help">Starting the iOS 9 edition…</p>' +
+          `<script>
+          function reportLegacyError(error) {
+            var help = document.getElementById("legacy-help");
+            if (help) help.textContent = "Legacy startup error: " + (error.message || error);
+          }
+          window.addEventListener("error", function (event) {
+            if (event.message) reportLegacyError(event.message);
+            else if (event.target && /vite-legacy/.test(event.target.id || "")) {
+              reportLegacyError("Could not download the game scripts.");
+            }
+          }, true);
+          </script>`,
+          ).replace(
+            /(<script nomodule[^>]*id="vite-legacy-entry"[^>]*>)([^<]*System\.import\(e\.getAttribute\('data-src'\)\))([^<]*<\/script>)/,
+            '$1$2.catch(reportLegacyError)$3',
+          );
+        },
       },
     },
-    legacy({ targets: ['ios_saf >= 9'], additionalLegacyPolyfills: ['whatwg-fetch'] }),
+    legacy({ targets: ['ie 11', 'ios_saf 9'], additionalLegacyPolyfills: ['whatwg-fetch'] }),
   ],
   define: { 'import.meta.env.VITE_LEGACY_CLIENT': JSON.stringify('true') },
   resolve: {
