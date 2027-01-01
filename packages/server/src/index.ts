@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomInt } from 'node:crypto';
 import { createServer } from 'node:http';
 import { WebSocketServer, type WebSocket } from 'ws';
 import type { ClanId, GameCommand, GameState } from '@norguard/shared';
@@ -31,7 +31,7 @@ interface Room {
 function cryptoShuffle<T>(items: readonly T[]): T[] {
   const arr = [...items];
   for (let i = arr.length - 1; i > 0; i--) {
-    const j = randomBytes(4).readUInt32BE(0) % (i + 1);
+    const j = randomInt(i + 1);
     const tmp = arr[i]!;
     arr[i] = arr[j]!;
     arr[j] = tmp;
@@ -312,6 +312,7 @@ wss.on('connection', (ws) => {
           sendJson(ws, { type: 'ERROR', message: 'Need at least 2 players to start.' });
           return;
         }
+        if (room.draftPhase || room.state) throw new Error('This match has already started.');
         // Enter live synchronized Mystery Clan Draft:
         // Randomize BOTH the 7 face-down clan cards AND the player picking order!
         room.maxYears = msg.maxYears === 10 ? 10 : 7;
@@ -356,12 +357,9 @@ wss.on('connection', (ws) => {
         if (!Object.values(room.draftPicks).some((p) => p.playerId === curPlayer.id)) return;
         if (room.draftIdx + 1 >= room.draftOrder.length) {
           room.draftPhase = false;
-          // Keep the exact randomized turn order chosen at START_GAME:
-          // whoever picked their Clan 1st also places the 1st tile and goes 1st in Year 1!
-          const orderedPlayers = room.draftOrder
-            .map((id) => room.players.find((p) => p.id === id))
-            .filter((p): p is LobbyPlayer => Boolean(p))
-            .map((p) => ({ id: p.id, name: p.name, clanId: p.clanId }));
+          // Draw the starting order independently of the clan draft order.
+          const orderedPlayers = cryptoShuffle(room.players)
+            .map(({ id, name, clanId }) => ({ id, name, clanId }));
           room.state = createGame(orderedPlayers, Date.now() % 1000000, {
             interactiveSetup: true,
             maxYears: room.maxYears,
