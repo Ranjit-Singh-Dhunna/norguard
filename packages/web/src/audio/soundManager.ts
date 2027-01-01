@@ -119,7 +119,7 @@ class SoundManager {
   }
 
   private ensureContext(): AudioContext | null {
-    if (typeof window === 'undefined') return null;
+    if (typeof window === 'undefined' || import.meta.env.VITE_LEGACY_CLIENT === 'true') return null;
     if (!this.ctx) {
       const AC =
         window.AudioContext ||
@@ -236,6 +236,7 @@ class SoundManager {
   }
 
   private applyMusicTrack(id: MusicTrackId) {
+    if (import.meta.env.VITE_LEGACY_CLIENT === 'true') return;
     if (this.currentTrack === id) {
       const el = this.getMusicEl(id);
       if (el.paused && this.effectiveMusicVol() > 0) void el.play().catch(() => {});

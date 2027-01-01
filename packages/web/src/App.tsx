@@ -71,6 +71,12 @@ function readRoomToken(code: string): string | undefined {
   }
 }
 
+function readSavedLegacyRoom(): string {
+  if (!legacyClient) return '';
+  try { return sessionStorage.getItem('norguard_last_room') ?? ''; }
+  catch { return ''; }
+}
+
 function normalizeWsUrl(raw: string): string {
   const trimmed = raw.trim().replace(/\/+$/, '');
   if (!trimmed) return '';
@@ -118,10 +124,7 @@ export function App() {
     if (typeof window === 'undefined') return '';
     const invitedRoom = new URLSearchParams(window.location.search).get('room');
     if (invitedRoom) return invitedRoom.trim().toUpperCase();
-    if (legacyClient) {
-      try { return sessionStorage.getItem('norguard_last_room') ?? ''; } catch { /* Storage is optional. */ }
-    }
-    return '';
+    return readSavedLegacyRoom();
   });
   const [showFriends, setShowFriends] = useState(false);
   const [socialAuthNotice, setSocialAuthNotice] = useState<AuthFeedback | null>(null);
@@ -467,6 +470,18 @@ export function App() {
       showError('Could not connect to multiplayer server. If on Render free tier, wait ~30s and retry.');
     };
   };
+
+  const connectAndSendRef = useRef(connectAndSend);
+  connectAndSendRef.current = connectAndSend;
+  const triedLegacyResume = useRef(false);
+  useEffect(() => {
+    if (triedLegacyResume.current || !legacyClient) return;
+    triedLegacyResume.current = true;
+    if (new URLSearchParams(window.location.search).get('room')) return;
+    const code = readSavedLegacyRoom();
+    const token = code ? readRoomToken(code) : undefined;
+    if (token) connectAndSendRef.current({ type: 'JOIN_ROOM', code, token, name: 'Returning player' });
+  }, []);
 
   const reconnectNotice = onlineLobby && connStatus !== 'connected' ? (
     <div role="status" style={{ position: 'fixed', top: 12, left: '50%', transform: 'translateX(-50%)', zIndex: 3000 }}>
@@ -1369,7 +1384,7 @@ export function App() {
             <button className="hud-icon-btn guide-i-btn" onClick={() => setShowGuide(true)} title="Game Guide & Rules">
               i
             </button>
-            <AudioToggle />
+            {!legacyClient && <AudioToggle />}
             <button className="hud-icon-btn" onClick={toggleFullscreen} title="Toggle Fullscreen">
               ⛶
             </button>
