@@ -158,6 +158,7 @@ function broadcastRoom(room: Room) {
     code: room.code,
     hostId: room.hostId,
     started: room.state !== null,
+    maxYears: room.maxYears,
     draftPhase: room.draftPhase,
     draft: room.draftPhase
       ? {

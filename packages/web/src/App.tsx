@@ -38,6 +38,7 @@ interface OnlineLobby {
   code: string;
   hostId: string;
   started: boolean;
+  maxYears?: 7 | 10;
   draftPhase?: boolean;
   draft?: {
     totalCards: number;
@@ -1308,7 +1309,7 @@ export function App() {
         {/* Right floating HUD: Year #/10 · Log · Fullscreen · Exit + Log */}
         <aside className="hud-col right">
           <div className="hud-right-top-row">
-            <span className="hud-year-chip">Year {view.year}/{view.maxYears}</span>
+            <span className="hud-year-chip">Year {view.year} of {view.maxYears ?? onlineLobby?.maxYears ?? 7}</span>
             <button
               className={`hud-log-toggle ${showLog ? 'active' : ''}`}
               onClick={() => setShowLog((v) => !v)}
