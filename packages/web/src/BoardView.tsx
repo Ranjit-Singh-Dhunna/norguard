@@ -82,7 +82,7 @@ function renderSlot(
           tag: 'Cost: 3 Wood',
           lines: [
             'Build Fortress, Altar of Kings, Forge, or Menhir.',
-            '3 closed territories with Large Buildings win immediately!',
+            'In a 7-year match, control 3 closed territories with a Large Building in each at year-end to win.',
           ],
           modelUrl: getModelSprite('altar_of_kings'),
         }
