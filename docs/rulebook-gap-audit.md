@@ -12,7 +12,7 @@ The [public rules reference](https://www.rulespal.com/northgard-uncharted-lands/
 - Players can choose when to deploy Kaija and include the bear in a partial friendly move. Retreats can be divided across multiple exits using the battle panel.
 - Interactive harvest offers repeatable trades before winter. Quick-start simulations skip trading. When Unrest runs out, another shortage costs Fame and a draw-pile card.
 - Victory precedes respawn. If a player has no safe site, the game tries the first legal frontier placement. If none exists, troops remain in reserve.
-- Creatures have distinct movement preferences by species. Wolves seek resources, bears seek buildings, and Draugr and Valkyries favor armies with different secondary criteria. Equal scores use a stable automatic tie-break. The flat board displays multiple creatures in a territory.
+- In Norguard, creatures move after Harvest, trading and Winter, with Fallen Valkyries going last. The tabletop creature phase comes before Harvest. Creatures have distinct movement preferences by species. Wolves seek resources, bears seek buildings, and Draugr and Valkyries favor armies with different secondary criteria. Equal scores use a stable automatic tie-break. The flat board displays multiple creatures in a territory.
 
 ## Remaining differences and open issues
 

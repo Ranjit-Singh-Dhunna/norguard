@@ -2534,22 +2534,38 @@ export function Board3DView({
       const c = worldFromSvg(t.centroid.x, t.centroid.y);
       if (state.scorchedTerritoryId === t.id) {
         const marker = new THREE.Group();
-        marker.position.set(c.x, topY + 0.035, c.z);
-        const stone = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.15, 0.18, 0.07, 8),
-          new THREE.MeshStandardMaterial({ color: 0x302923, roughness: 0.9 }),
-        );
-        const serpent = new THREE.CatmullRomCurve3([
-          new THREE.Vector3(-0.06, 0.043, 0.09),
-          new THREE.Vector3(0.065, 0.043, 0.045),
-          new THREE.Vector3(-0.065, 0.043, -0.02),
-          new THREE.Vector3(0.045, 0.043, -0.083),
-        ]);
-        const inlay = new THREE.Mesh(
-          new THREE.TubeGeometry(serpent, 14, 0.016, 5),
-          new THREE.MeshStandardMaterial({ color: 0xe5a351, metalness: 0.35, roughness: 0.48 }),
-        );
-        marker.add(stone, inlay);
+        marker.position.set(c.x, topY, c.z);
+        const basalt = new THREE.MeshStandardMaterial({ color: 0x332b2a, roughness: 0.92 });
+        const bronze = new THREE.MeshStandardMaterial({ color: 0xa56b36, roughness: 0.57, metalness: 0.4 });
+        const scales = new THREE.MeshStandardMaterial({ color: 0x546b37, roughness: 0.72 });
+        const eyes = new THREE.MeshBasicMaterial({ color: 0xffbe43 });
+        disposables.push(basalt, bronze, scales, eyes);
+        const addPart = (geometry: THREE.BufferGeometry, material: THREE.Material, x: number, y: number, z: number) => {
+          const part = new THREE.Mesh(geometry, material);
+          disposables.push(geometry);
+          part.position.set(x, y, z);
+          part.castShadow = !lowGraphics;
+          marker.add(part);
+          return part;
+        };
+
+        addPart(new THREE.CylinderGeometry(0.24, 0.27, 0.065, 8), basalt, 0, 0.035, 0);
+        addPart(new THREE.CylinderGeometry(0.21, 0.235, 0.02, 8), bronze, 0, 0.075, 0);
+        const coilPoints = [];
+        for (let index = 0; index <= 24; index++) {
+          const progress = index / 24;
+          const angle = -Math.PI * 2.6 * progress;
+          const radius = 0.165 - progress * 0.12;
+          coilPoints.push(new THREE.Vector3(Math.cos(angle) * radius, 0.11 + progress ** 5 * 0.20, Math.sin(angle) * radius));
+        }
+        coilPoints.push(new THREE.Vector3(0.015, 0.34, 0.075), new THREE.Vector3(0.015, 0.34, 0.133));
+        const serpent = new THREE.CatmullRomCurve3(coilPoints);
+        addPart(new THREE.TubeGeometry(serpent, 40, 0.034, 7), scales, 0, 0, 0);
+        const head = addPart(new THREE.SphereGeometry(1, 10, 7), scales, 0.015, 0.34, 0.135);
+        head.scale.set(0.057, 0.036, 0.081);
+        for (const side of [-1, 1]) {
+          addPart(new THREE.SphereGeometry(0.012, 7, 5), eyes, 0.015 + side * 0.044, 0.353, 0.162);
+        }
         marker.userData = {
           territoryId: t.id,
           hoverInfo: {

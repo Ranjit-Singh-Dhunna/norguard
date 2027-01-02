@@ -261,7 +261,7 @@ export function createGame(
       clanId: input.clanId,
       resources: { food: seat < 3 ? 2 : 3, wood: 2, lore: 0 },
       fame: 0,
-      reserveUnits: 12, // ample reserve pool for base game
+      reserveUnits: 14,
       drawPile: deckShuffle.items,
       hand: [],
       activeCards: [],
@@ -352,7 +352,7 @@ export function createGame(
     refreshBoard(state);
     addLog(
       state,
-      `Setup begins with 1 center tile (Longship Shore). ${players.length} players establish two outposts each.`,
+      `Setup begins with 1 center tile (Longship Shore). ${players.length} players establish one outpost each.`,
     );
     promptNextSetupPlayer(state);
     return state;
@@ -371,6 +371,7 @@ export function createGame(
   players.forEach((p, idx) => {
     const startUnits = CLANS[p.clanId].startingUnits;
     addUnitsToRegion(state, startRegionKeys[idx]!, p.id, startUnits);
+    p.reserveUnits -= startUnits;
     if (CLANS[p.clanId].hasWarchief) {
       addUnitsToRegion(state, startRegionKeys[idx]!, p.id, 1, true);
     }
@@ -522,7 +523,7 @@ function beginStartOfYear(state: GameState) {
 
 function advanceTurnOrEndActions(state: GameState) {
   if (state.players.every((p) => p.passed)) {
-    beginCreaturePhase(state);
+    beginHarvest(state);
     return;
   }
   const n = state.players.length;
@@ -570,6 +571,7 @@ function territoryYield(state: GameState, t: ComputedTerritory) {
 
 function beginHarvest(state: GameState) {
   state.phase = 'harvest';
+  state.lastYearSummary = { year: state.year, players: [], creaturesMoved: [], creatureMoveEvents: [] };
   addLog(state, `--- Harvest Phase (Year ${state.year}) ---`);
   const snake = state.players.find(p => p.clanId === 'snake');
   const t = state.territories[scorched(state) ?? ''];
@@ -696,7 +698,7 @@ function beginWinter(state: GameState) {
 
   if (state.year === 1 && !state.config.yearOneWinter) {
     addLog(state, 'Year 1 Winter exempt by game rules.');
-    beginEndOfYear(state);
+    beginCreaturePhase(state);
     return;
   }
 
@@ -766,12 +768,11 @@ function beginWinter(state: GameState) {
     }
   }
 
-  beginEndOfYear(state);
+  beginCreaturePhase(state);
 }
 
 function beginCreaturePhase(state: GameState) {
   state.phase = 'creatures';
-  state.lastYearSummary = { year: state.year, players: [], creaturesMoved: [], creatureMoveEvents: [] };
   for (const c of state.creatures) c.movedThisYear = false;
   state.creaturePhaseQueue = [
     ...state.creatures.filter(c => c.kind !== 'fallen_valkyrie'),
@@ -868,7 +869,7 @@ function applyCreatureArrival(state: GameState, creatureId: string, destinationI
 
 function continueCreaturePhase(state: GameState) {
   if (!state.config.creaturesEnabled) {
-    beginHarvest(state);
+    beginEndOfYear(state);
     return;
   }
 
@@ -906,7 +907,7 @@ function continueCreaturePhase(state: GameState) {
     if (state.activeBattle) return;
   }
 
-  beginHarvest(state);
+  beginEndOfYear(state);
 }
 
 function beginEndOfYear(state: GameState) {
@@ -1255,8 +1256,12 @@ function continueActiveCardQueue(state: GameState, playerId: string) {
           .map((t) => t.id);
       }
       validTerritoryIds = validTerritoryIds.filter(id => !hasBear(state,id) && !hostileCreatures(state,id).length);
-      if (player.reserveUnits <= 0 || validTerritoryIds.length === 0) {
-        addLog(state, `${player.name} cannot recruit right now.`, playerId);
+      if (player.reserveUnits <= 0) {
+        addLog(state, `${player.name} cannot recruit because no warriors remain in reserve.`, playerId);
+        continue;
+      }
+      if (validTerritoryIds.length === 0) {
+        addLog(state, `${player.name} cannot recruit because there is no eligible territory free of Brown Bears and hostile creatures.`, playerId);
         continue;
       }
       state.pendingPrompt = {

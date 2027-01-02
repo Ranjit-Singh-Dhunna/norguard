@@ -1268,13 +1268,16 @@ describe('Clan and creature interactions', () => {
     expect(game.territories[t.id]?.ownerId).toBe('a');
   });
 
-  it('resumes harvest after a Valkyrie attacks during creature movement', () => {
+  it('resolves winter before a Valkyrie attacks and then advances the year', () => {
     let game = createGame(players, 9);
     game.creatures[0]!.kind = 'fallen_valkyrie';
     game.marketCards = [];
     for (const playerId of ['a','b']) game = dispatchCommand(game, { type: 'PASS', playerId });
     expect(game.activeBattle?.creatureAttacks).toBe(true);
-    expect(game.lastYearSummary?.players).toHaveLength(0);
+    expect(game.lastYearSummary?.players).toHaveLength(2);
+    expect(game.log.findIndex(entry => entry.text.includes('Winter Phase'))).toBeLessThan(
+      game.log.findIndex(entry => entry.text.includes('Creature Phase')),
+    );
     const playerId = game.currentPlayerId;
     game = dispatchCommand(game, { type: 'COMBAT_FOOD', playerId, food: 0 });
     if (game.pendingPrompt?.type === 'CHOOSE_DIE_FACE') {
@@ -1347,6 +1350,7 @@ describe('Outposts, markets and winter', () => {
         game = dispatchCommand(game, { type: 'SETUP_PLACE_UNITS', playerId, territoryId: units.validTerritoryIds[0]! });
       }
       expect(game.phase).toBe('actions');
+      expect(game.players.map(player => player.reserveUnits)).toEqual([11, 11, 11, 11, 11]);
       expect(game.placedTiles).toHaveLength(1 + game.players.length);
       expect(game.tileDeck.length + game.placedTiles.length).toBe(35);
     }

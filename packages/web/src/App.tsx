@@ -932,7 +932,7 @@ export function App() {
     view.players.find((p) => p.id === (prompt?.playerId ?? view.currentPlayerId))?.name ?? 'Player';
   const isViewOnly = !isMyTurn && !isMyPrompt;
   const summaryOpen = Boolean(
-    view.lastYearSummary && view.lastYearSummary.players.length > 0 && view.phase !== 'harvest' &&
+    view.lastYearSummary && view.lastYearSummary.players.length > 0 && view.phase !== 'harvest' && view.phase !== 'creatures' &&
       view.lastYearSummary.year > dismissedSummaryYear &&
       view.phase !== 'game_over',
   );
@@ -948,7 +948,7 @@ export function App() {
     if (!summaryOpen || !view.lastYearSummary) return null;
     const events = view.lastYearSummary.creatureMoveEvents ?? [];
     if (events.length === 0) return null;
-    const activeIndex = effectiveSummaryStepIdx;
+    const activeIndex = effectiveSummaryStepIdx - view.lastYearSummary.players.length * 2;
     return { events, activeIndex };
   })();
   const moveSources =
@@ -1094,7 +1094,7 @@ export function App() {
               <span className="res-chip res-wood" title="Wood"><WoodIcon size={17} /> <b>{viewerPlayer.resources.wood}</b></span>
               <span className="res-chip res-stone" title="Stone"><StoneIcon size={17} /> <b>{viewerPlayer.resources.lore}</b></span>
               <span className="res-chip res-fame" title="Fame"><FameIcon size={16} /> <b>{viewerPlayer.fame}</b></span>
-              <span className="res-chip res-troops" title="Troops on map"><SwordsIcon size={17} color="#b8323c" /> <b>{viewerPlayer.unitsOnMap}</b></span>
+              <span className="res-chip res-troops" title={`${viewerPlayer.unitsOnMap} troops on the map · ${viewerPlayer.reserveUnits} warriors in reserve`}><SwordsIcon size={17} color="#b8323c" /> <b>{viewerPlayer.unitsOnMap}</b> <small>{viewerPlayer.reserveUnits} reserve</small></span>
             </div>
 
             <div className="meta-stone-actions">

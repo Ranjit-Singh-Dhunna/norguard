@@ -58,9 +58,9 @@ export function YearSummaryModal({
         ? [{ kind: 'creatures' as const, creatureIdx: 0 }]
         : [];
   const steps: Array<{ kind: StepKind; playerIdx?: number; creatureIdx?: number }> = [
-    ...creatureSteps,
     ...summary.players.map((_, i) => ({ kind: 'harvest' as const, playerIdx: i })),
     ...summary.players.map((_, i) => ({ kind: 'winter' as const, playerIdx: i })),
+    ...creatureSteps,
   ];
 
   const safeStepIdx = Math.min(stepIdx, Math.max(0, steps.length - 1));
