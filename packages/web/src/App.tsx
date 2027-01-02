@@ -260,7 +260,6 @@ export function App() {
   const logListRef = useRef<HTMLDivElement | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
-  const autoPassTriggeredRef = useRef<string | null>(null);
 
   const latestLogId = onlineView?.log[onlineView.log.length - 1]?.id;
   useLayoutEffect(() => {
@@ -307,32 +306,11 @@ export function App() {
     else setCombatUnits(1);
   }, [view?.activeBattle?.id]);
   const audioSummaryOpen = Boolean(
-    view?.lastYearSummary && view.lastYearSummary.players.length > 0 && view.phase !== 'harvest' &&
+    view?.lastYearSummary && view.lastYearSummary.players.length > 0 && view.phase !== 'harvest' && view.phase !== 'creatures' &&
       view.lastYearSummary.year > dismissedSummaryYear &&
       view.phase !== 'game_over',
   );
   useGameAudio(view, audioSummaryOpen, summaryStepIdx);
-
-  // Auto-open Development Market draft when it's your turn with NO playable cards!
-  useEffect(() => {
-    if (!view) {
-      autoPassTriggeredRef.current = null;
-      return;
-    }
-    const pr = view.pendingPrompt;
-    const turnActive = view.phase === 'actions' && !pr && view.currentPlayerId === view.youId;
-    if (!turnActive || view.yourHand.length > 0) {
-      autoPassTriggeredRef.current = null;
-      return;
-    }
-    const key = `${view.year}-${view.youId}-0`;
-    if (autoPassTriggeredRef.current === key) return;
-    autoPassTriggeredRef.current = key;
-    const timer = window.setTimeout(() => {
-      sendCommand({ type: 'PASS' });
-    }, 260);
-    return () => window.clearTimeout(timer);
-  }, [view]);
 
   // Auto-select source territory on Move if there is only 1 valid source!
   useEffect(() => {
@@ -395,6 +373,18 @@ export function App() {
     else if (cmd.type === 'PASS' || cmd.type === 'COMBAT_FOOD' || cmd.type === 'SKIP_ACTION') soundManager.play('click');
     socket.send(JSON.stringify({ type: 'COMMAND', command: rest }));
   };
+
+  const sendCommandRef = useRef(sendCommand);
+  sendCommandRef.current = sendCommand;
+  const emptyHandTurnKey = view?.phase === 'actions' && !view.pendingPrompt &&
+    view.currentPlayerId === view.youId && view.yourHand.length === 0
+    ? `${view.id}:${view.year}:${view.youId}`
+    : null;
+  useEffect(() => {
+    if (!emptyHandTurnKey || connStatus !== 'connected' || audioSummaryOpen) return;
+    const timer = window.setTimeout(() => sendCommandRef.current({ type: 'PASS' }), 260);
+    return () => window.clearTimeout(timer);
+  }, [emptyHandTurnKey, connStatus, audioSummaryOpen]);
 
   const connectAndSend = (payload: unknown) => {
     const targetUrl = normalizeWsUrl(serverUrl);
@@ -1057,7 +1047,7 @@ export function App() {
             >
               <div className="meta-name" style={{ fontSize: 13.5 }}>
                 <span className="clan-dot" style={{ background: activeClanColor }} />
-                {activeTurnPlayer.name} playing
+                {connStatus === 'connected' ? `${activeTurnPlayer.name} playing` : 'Match disconnected'}
               </div>
               <div className="meta-clan" style={{ color: CLANS[activeTurnPlayer.clanId].accent }}>
                 {CLANS[activeTurnPlayer.clanId].name}
@@ -1679,7 +1669,7 @@ export function App() {
               {view.phase === 'setup'
                 ? 'Place your starting tile & warriors to draw your hand'
                 : isMyTurn
-                  ? 'No cards left: opening Development Market…'
+                  ? 'No cards left. Use Discard All and Pick to end your year.'
                   : `${activePlayerName} is playing…`}
             </div>
           ) : (
