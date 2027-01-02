@@ -511,6 +511,7 @@ body {
    ========================================================================== */
 .hud-right-top-row {
   gap: 6px !important;
+  flex-wrap: wrap;
 }
 
 .hud-scenery-btn,

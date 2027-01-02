@@ -1434,17 +1434,10 @@ export function App() {
           )}
         </aside>
 
-        {/* Right floating HUD: Year #/10 · Log · Fullscreen · Exit + Log */}
+        {/* Right floating HUD: Match controls and log */}
         <aside className="hud-col right">
           <div className="hud-right-top-row">
             <span className="hud-year-chip">{view.year === matchLength ? 'Last year' : `Year ${view.year} of ${matchLength}`}</span>
-            <button
-              className={`hud-log-toggle ${showLog ? 'active' : ''}`}
-              onClick={() => setShowLog((v) => !v)}
-              title="Toggle Log"
-            >
-              Log
-            </button>
             <button className="hud-icon-btn guide-i-btn" onClick={() => setShowGuide(true)} title="Game Guide & Rules">
               i
             </button>
@@ -1472,10 +1465,19 @@ export function App() {
             >
               Exit
             </button>
+            <button
+              className={`hud-log-toggle ${showLog ? 'active' : ''}`}
+              onClick={() => setShowLog((v) => !v)}
+              title="Toggle Log"
+              aria-expanded={showLog}
+              aria-controls="match-log"
+            >
+              Log
+            </button>
           </div>
 
           {showLog && (
-            <div className="panel-card log-drawer">
+            <div className="panel-card log-drawer" id="match-log">
               <h3>
                 <span>Log</span>
                 <button
