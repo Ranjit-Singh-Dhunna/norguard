@@ -392,6 +392,13 @@ body {
   color: var(--ink) !important;
 }
 
+.warrior-reserve {
+  margin-top: 4px;
+  text-align: right;
+  color: var(--ink-soft);
+  font: 600 10px/1.3 Inter, system-ui, sans-serif;
+}
+
 /* Unified Segmented Stone Action Strip (Crisp & Readable!) */
 .meta-stone-actions {
   display: grid;
@@ -2557,17 +2564,12 @@ body {
   margin: 2px;
 }
 .legacy-client .tt-hand-zone {
-  max-width: 100%;
-  overflow-x: auto;
-  -webkit-overflow-scrolling: touch;
-  padding: 4px 8px 0;
+  padding: 4px 0 0;
 }
 .legacy-client .tt-hand-fan,
 .legacy-client .tt-hand-zone:hover .tt-hand-fan,
 .legacy-client .tt-hand-zone:focus-within .tt-hand-fan {
-  justify-content: flex-start;
-  align-items: flex-end;
-  flex-shrink: 0;
+  padding: 0 8px 6px;
   transform: none;
 }
 .legacy-client .tt-hand-fan > .nc-legacy-card {

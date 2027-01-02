@@ -9,6 +9,7 @@ import {
   CLANS,
   CREATURES,
   TILES,
+  getRegionWorldCenter,
   getTileBounds,
   regionKey,
 } from '@norguard/engine';
@@ -2762,9 +2763,17 @@ export function Board3DView({
       const t = state.territories[cr.territoryId];
       if (!t) continue;
       const cdef = CREATURES[cr.kind];
-      const cp = worldFromSvg(t.centroid.x, t.centroid.y);
-      const hasUnits = Object.values(t.units).some((n) => n > 0);
-      const zOff = hasUnits ? -0.34 : 0;
+      const center = worldFromSvg(t.centroid.x, t.centroid.y);
+      // A merged territory's centroid can land across a wall. Use an actual member region.
+      const anchors = t.memberRegions.flatMap((key) => {
+        const point = getRegionWorldCenter(state.placedTiles, key);
+        if (!point) return [];
+        const world = worldFromSvg(point.x, point.y);
+        const nearCave = caveWorldPositions.some(cave => Math.hypot(world.x - cave.x, world.z - cave.z) < 0.68);
+        return [{ world, nearCave, distance: Math.hypot(world.x - center.x, world.z - center.z) }];
+      });
+      anchors.sort((a, b) => Number(a.nearCave) - Number(b.nearCave) || a.distance - b.distance);
+      const cp = anchors[0]?.world ?? center;
 
       const evIdx = !lowGraphics && creatureReplay
         ? creatureReplay.events.findIndex((ev) => ev.creatureId === cr.id)
@@ -2816,7 +2825,7 @@ export function Board3DView({
           hoverInfo: {
             title: cdef.name,
             tag: `Creature · Tier ${cdef.tier} · STR ${cdef.strength}`,
-            lines: [cdef.summary, `Defeat Reward: +${cdef.fameReward}★ Fame`],
+            lines: [t.name, cdef.summary, `Defeat Reward: +${cdef.fameReward}★ Fame`],
             modelUrl: getModelSprite(`creature_${cr.kind}`),
           } satisfies HoverInfo,
         };
@@ -2829,7 +2838,7 @@ export function Board3DView({
           }
         } else if (isAnimatingMove && activeEv) {
           const fromW = worldFromSvg(activeEv.fromCentroid.x, activeEv.fromCentroid.y);
-          const toW = worldFromSvg(activeEv.toCentroid.x, activeEv.toCentroid.y);
+          const toW = cp;
           const fromVec = new THREE.Vector3(fromW.x, topY, fromW.z);
           const toVec = new THREE.Vector3(toW.x, topY, toW.z);
           creatureGroup.position.copy(fromVec);
@@ -2847,22 +2856,7 @@ export function Board3DView({
             lastBurstAt: 0,
           });
         } else {
-          let destX = replayEv ? worldFromSvg(replayEv.toCentroid.x, replayEv.toCentroid.y).x : cp.x;
-          let destZ = replayEv ? worldFromSvg(replayEv.toCentroid.x, replayEv.toCentroid.y).z : cp.z + zOff;
-          // Push creature cleanly clear of any cave landmark so it never spawns inside the cave!
-          const minCaveClear = 0.68;
-          for (const cv of caveWorldPositions) {
-            const dx = destX - cv.x;
-            const dz = destZ - cv.z;
-            const dist = Math.hypot(dx, dz);
-            if (dist < minCaveClear) {
-              const nx = dist > 0.02 ? dx / dist : 0.78;
-              const nz = dist > 0.02 ? dz / dist : 0.62;
-              destX = cv.x + nx * minCaveClear;
-              destZ = cv.z + nz * minCaveClear;
-            }
-          }
-          creatureGroup.position.set(destX, topY, destZ);
+          creatureGroup.position.set(cp.x, topY, cp.z);
           if (cr.kind === 'fallen_valkyrie') {
             animatedRefs.current.push({ obj: creatureGroup, mode: 'bob', baseY: topY + 0.08, phase: 0 });
           }

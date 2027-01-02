@@ -501,9 +501,11 @@ export function BattleOverlay({
           )}
           {battle.noRetreatLosses ? <span>No legal retreat · {battle.noRetreatLosses} survivors lost</span> :
             battle.log.filter(line => line.includes(' retreated ')).map((line, index) => <span key={index}>{line}</span>)}
-          <button className="primary ng-cta" onClick={onDismiss}>
-            Continue
-          </button>
+          {prompt?.type === 'BATTLE_RESULT' && (
+            isMyPrompt
+              ? <button className="primary ng-cta" onClick={onDismiss}>Continue</button>
+              : <span>Waiting for {state.players.find(player => player.id === prompt.playerId)?.name ?? 'the active player'} to continue</span>
+          )}
         </div>
       )}
     </div>

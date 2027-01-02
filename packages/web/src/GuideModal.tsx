@@ -161,7 +161,7 @@ export function GuideModal({ onClose }: GuideModalProps) {
                   <h4>Stone Actions (Top-Left)</h4>
                   <ul>
                     <li><b>1 <StoneIcon size={11} /> Swap:</b> Set aside 1 card from hand and draw 1 replacement.</li>
-                    <li><b>2 <StoneIcon size={11} /> Cull:</b> Permanently remove 1 non-Unrest card from your deck and draw 2.</li>
+                    <li><b>2 <StoneIcon size={11} /> Cull:</b> Permanently remove 1 non-Unrest card from your deck and draw 1 replacement.</li>
                     <li><b>3 <StoneIcon size={11} /> Upgrade:</b> Add one available clan upgrade to your hand and end your turn. You keep your existing cards.</li>
                   </ul>
                 </div>

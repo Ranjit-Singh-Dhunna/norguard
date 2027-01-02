@@ -261,6 +261,15 @@ export function App() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
 
+  useEffect(() => {
+    if (!showUpgradePicker) return;
+    const cancelOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setShowUpgradePicker(false);
+    };
+    window.addEventListener('keydown', cancelOnEscape);
+    return () => window.removeEventListener('keydown', cancelOnEscape);
+  }, [showUpgradePicker]);
+
   const latestLogId = onlineView?.log[onlineView.log.length - 1]?.id;
   useLayoutEffect(() => {
     if (showLog && logListRef.current) {
@@ -1084,8 +1093,9 @@ export function App() {
               <span className="res-chip res-wood" title="Wood"><WoodIcon size={17} /> <b>{viewerPlayer.resources.wood}</b></span>
               <span className="res-chip res-stone" title="Stone"><StoneIcon size={17} /> <b>{viewerPlayer.resources.lore}</b></span>
               <span className="res-chip res-fame" title="Fame"><FameIcon size={16} /> <b>{viewerPlayer.fame}</b></span>
-              <span className="res-chip res-troops" title={`${viewerPlayer.unitsOnMap} troops on the map · ${viewerPlayer.reserveUnits} warriors in reserve`}><SwordsIcon size={17} color="#b8323c" /> <b>{viewerPlayer.unitsOnMap}</b> <small>{viewerPlayer.reserveUnits} reserve</small></span>
+              <span className="res-chip res-troops" title={`${viewerPlayer.unitsOnMap} troops on the map · ${viewerPlayer.reserveUnits} warriors in reserve`}><SwordsIcon size={17} color="#b8323c" /> <b>{viewerPlayer.unitsOnMap}</b></span>
             </div>
+            <div className="warrior-reserve">{viewerPlayer.reserveUnits} warriors in reserve</div>
 
             <div className="meta-stone-actions">
               <button
@@ -1099,7 +1109,7 @@ export function App() {
               <button
                 disabled={!isMyTurn || summaryOpen || viewerPlayer.resources.lore < 2 || view.yourHand.every((c) => c === 'unrest')}
                 className={stoneMode === 'cull' ? 'active' : ''}
-                title="Spend 2 Stone: permanently remove 1 non-Unrest card & draw 2"
+                title="Spend 2 Stone: permanently remove 1 non-Unrest card and draw 1 replacement"
                 onClick={() => setStoneMode((m) => (m === 'cull' ? 'none' : 'cull'))}
               >
                 2<StoneIcon size={10} /> Cull
@@ -1441,6 +1451,15 @@ export function App() {
               Low graphics
             </button>}
             {!legacyClient && <AudioToggle />}
+            <button
+              className={`hud-log-toggle ${showLog ? 'active' : ''}`}
+              onClick={() => setShowLog((v) => !v)}
+              title="Toggle Log"
+              aria-expanded={showLog}
+              aria-controls="match-log"
+            >
+              Log
+            </button>
             <button className="hud-icon-btn" onClick={toggleFullscreen} title="Toggle Fullscreen">
               ⛶
             </button>
@@ -1454,15 +1473,6 @@ export function App() {
               title="Exit to Lobby"
             >
               Exit
-            </button>
-            <button
-              className={`hud-log-toggle ${showLog ? 'active' : ''}`}
-              onClick={() => setShowLog((v) => !v)}
-              title="Toggle Log"
-              aria-expanded={showLog}
-              aria-controls="match-log"
-            >
-              Log
             </button>
           </div>
 
@@ -1509,10 +1519,13 @@ export function App() {
       {/* Clan Upgrade Picker Modal (3 Stone -> pick 1 of your 2 exclusive Clan Upgrade cards!) */}
       {showUpgradePicker && (view.yourClanUpgradesLeft?.length ?? 0) > 0 && (
         <div className="market-draft-backdrop" onClick={() => setShowUpgradePicker(false)}>
-          <div className="market-draft-panel" onClick={(e) => e.stopPropagation()}>
+          <div className="market-draft-panel" role="dialog" aria-modal="true" aria-labelledby="clan-upgrade-title" onClick={(e) => e.stopPropagation()}>
+            <div className="upgrade-picker-actions">
+              <button type="button" autoFocus onClick={() => setShowUpgradePicker(false)}>Cancel upgrade</button>
+            </div>
             <div className="market-draft-head">
               <div className="meta-eyebrow">{CLANS[viewerPlayer.clanId].name.toUpperCase()} · 3 STONE</div>
-              <h2>Choose 1 Clan Upgrade Card</h2>
+              <h2 id="clan-upgrade-title">Choose 1 Clan Upgrade Card</h2>
               <p>Spend 3 Stone to add one upgrade to your hand. Your existing cards stay in your hand. This ends your turn.</p>
             </div>
             <div className="market-draft-fan">
@@ -1532,9 +1545,6 @@ export function App() {
                 );
               })}
             </div>
-            <button style={{ marginTop: 14 }} onClick={() => setShowUpgradePicker(false)}>
-              Cancel
-            </button>
           </div>
         </div>
       )}
@@ -1679,8 +1689,8 @@ export function App() {
               const isUnrest = cid === 'unrest';
               const stoneSelecting = stoneMode !== 'none' && isMyTurn && !summaryOpen;
               const mid = (view.yourHand.length - 1) / 2;
-              const angle = (idx - mid) * 2.2;
-              const lift = Math.abs(idx - mid) * 5;
+              const angle = Math.max(-4.4, Math.min(4.4, (idx - mid) * 2.2));
+              const lift = Math.min(10, Math.abs(idx - mid) * 5);
               return (
                 <NordicCard
                   key={`${cid}-${idx}`}

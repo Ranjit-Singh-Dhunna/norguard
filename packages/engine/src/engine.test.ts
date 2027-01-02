@@ -886,7 +886,7 @@ describe('Northgard: Uncharted Lands: Core Rules Engine', () => {
     expect(stagState.players[0]!.fame).toBe(stagFameBefore + 1);
   });
 
-  it('supports IRL Stone deck actions (1S Swap, 2S Cull, 3S Upgrade) and projects regionUnits', () => {
+  it('supports Stone deck actions (1S Swap, 2S Cull, 3S Upgrade) and projects regionUnits', () => {
     let state = createGame(
       [
         { id: 'p1', name: 'Asta', clanId: 'boar' },
@@ -911,8 +911,7 @@ describe('Northgard: Uncharted Lands: Core Rules Engine', () => {
     state.currentPlayerId = 'p1';
     expect(state.players[0]!.hand).toHaveLength(2);
 
-    // 2 Stone Cull: permanently removes non-Unrest card (NOT added to discard) and draws 2
-    // Official IRL rule: Unrest cards CANNOT be culled!
+    // Cull permanently removes one non-Unrest card and draws one replacement.
     state.players[0]!.hand[0] = 'unrest';
     state.players[0]!.unrestCount = 1;
     expect(() => dispatchCommand(state, { type: 'STONE_CULL', playerId: 'p1', cardIndex: 0 })).toThrow();
@@ -923,7 +922,9 @@ describe('Northgard: Uncharted Lands: Core Rules Engine', () => {
     state = dispatchCommand(state, { type: 'STONE_CULL', playerId: 'p1', cardIndex: 0 });
     expect(state.players[0]!.resources.lore).toBe(3);
     expect(state.players[0]!.discardPile.length).toBe(discardBefore);
-    expect(state.players[0]!.hand).toHaveLength(3);
+    expect(state.players[0]!.hand).toHaveLength(2);
+    expect(state.players[0]!.hand).not.toContain('start_explore');
+    expect(state.players[0]!.drawPile).toHaveLength(1);
 
     expect(state.currentPlayerId).toBe('p2');
     state.currentPlayerId = 'p1';
@@ -1275,9 +1276,12 @@ describe('Clan and creature interactions', () => {
     for (const playerId of ['a','b']) game = dispatchCommand(game, { type: 'PASS', playerId });
     expect(game.activeBattle?.creatureAttacks).toBe(true);
     expect(game.lastYearSummary?.players).toHaveLength(2);
-    expect(game.log.findIndex(entry => entry.text.includes('Winter Phase'))).toBeLessThan(
-      game.log.findIndex(entry => entry.text.includes('Creature Phase')),
-    );
+    const harvest = game.log.findIndex(entry => entry.text.includes('Harvest Phase'));
+    const winter = game.log.findIndex(entry => entry.text.includes('Winter Phase'));
+    const creatures = game.log.findIndex(entry => entry.text.includes('Creature Phase'));
+    expect(harvest).toBeGreaterThanOrEqual(0);
+    expect(winter).toBeGreaterThan(harvest);
+    expect(creatures).toBeGreaterThan(winter);
     const playerId = game.currentPlayerId;
     game = dispatchCommand(game, { type: 'COMBAT_FOOD', playerId, food: 0 });
     if (game.pendingPrompt?.type === 'CHOOSE_DIE_FACE') {
@@ -1288,6 +1292,32 @@ describe('Clan and creature interactions', () => {
     }
     game = dispatchCommand(game, { type: 'DISMISS_BATTLE', playerId });
     expect(game.lastYearSummary?.players).toHaveLength(2);
+  });
+
+  it('credits 2 Food before a Wolf moves in from a different territory', () => {
+    let game = createGame(players, 9);
+    const wolf = game.creatures[0]!;
+    wolf.kind = 'wolf';
+    game.creatures = [wolf];
+    refreshBoard(game);
+    const origin = game.territories[wolf.territoryId]!;
+    const neighboringOwners = origin.adjacent
+      .filter(edge => edge.border !== 'impassable')
+      .map(edge => game.territories[edge.territoryId]!)
+      .filter(territory => territory.ownerId && territory.ownerId !== origin.ownerId);
+    expect(neighboringOwners.length).toBeGreaterThan(0);
+    // Give every possible occupied destination the reported food yield.
+    for (const territory of neighboringOwners) territory.resources.food = 2;
+    game.marketCards = [];
+    for (const playerId of ['a', 'b']) game = dispatchCommand(game, { type: 'PASS', playerId });
+
+    const move = game.lastYearSummary?.creatureMoveEvents?.find(event => event.creatureId === wolf.id);
+    expect(move?.fromTerritoryId).toBe(origin.id);
+    const destination = neighboringOwners.find(territory => territory.id === move?.toTerritoryId);
+    expect(destination).toBeDefined();
+    const harvest = game.lastYearSummary?.players.find(row => row.playerId === destination?.ownerId);
+    expect(harvest?.harvestFood).toBe(2);
+    expect(harvest?.afterHarvestFood).toBe((harvest?.beforeFood ?? 0) + 2);
   });
 
   it('diverts only building production from a wolf territory and preserves stockpiles', () => {

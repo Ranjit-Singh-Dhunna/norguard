@@ -605,6 +605,9 @@ function collectHarvest(state: GameState, raid?: { ownerId: string; resource: ke
       if (t.ownerId !== p.id) continue;
 
       const { blocked: blockedByWolf, resources } = territoryYield(state, t);
+      if (blockedByWolf) {
+        addLog(state, `A Wolf already in ${t.name} blocked its terrain yield and Fame during Harvest.`, p.id);
+      }
       gainedFood += resources.food;
       gainedWood += resources.wood;
       gainedLore += resources.lore;
@@ -2240,15 +2243,15 @@ export function dispatchCommand(currentState: GameState, command: GameCommand): 
     const index = command.cardIndex;
     const card = player.hand[index];
     if (!Number.isInteger(index) || !card) throw new Error('Invalid card index.');
-    const cost = command.type === 'STONE_REPLACE' ? 1 : 2;
-    if (player.resources.lore < cost) throw new Error('Not enough Stone.');
     const remove = command.type === 'STONE_CULL';
+    const cost = remove ? 2 : 1;
+    if (player.resources.lore < cost) throw new Error('Not enough Stone.');
     if (remove && card === 'unrest') throw new Error('Unrest cannot be removed.');
+    if (player.drawPile.length + player.discardPile.length < 1) throw new Error('No card available to draw.');
     player.hand.splice(index, 1);
     if (!remove) player.activeCards.push(card);
     player.resources.lore -= cost;
-    if (player.drawPile.length + player.discardPile.length < cost) throw new Error('Too few cards to draw.');
-    drawCards(state, player, cost);
+    drawCards(state, player, 1);
     addLog(state, `${player.name} ${remove ? 'removed' : 'set aside'} ${CARDS[card]?.name ?? card} for ${cost} Stone.`, player.id);
     advanceTurnOrEndActions(state);
     return state;

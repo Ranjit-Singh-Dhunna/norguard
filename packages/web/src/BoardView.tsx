@@ -1118,6 +1118,10 @@ export function BoardView({
 
                 {/* REAL 3D GLB Monster / Creature Miniature Model! */}
                 {creatures.map((creature, index) => {
+                  const anchors = t.memberRegions.flatMap(key => regionWorldPos.get(key) ?? []);
+                  const anchor = anchors.reduce((nearest, point) =>
+                    Math.hypot(point.x - x, point.y - y) < Math.hypot(nearest.x - x, nearest.y - y) ? point : nearest,
+                    anchors[0] ?? t.centroid);
                   const cdef = CREATURES[creature.kind];
                   const modelUrl = getModelSprite(`creature_${creature.kind}`);
                   const cHover: HoverInfo = {
@@ -1126,14 +1130,14 @@ export function BoardView({
                     lines: [
                       cdef.summary,
                       `Defeat Reward: +${cdef.fameReward}★ Fame`,
-                      'Before harvest: prefers adjacent player territories (ignores rough borders).',
+                      'After Winter: prefers adjacent player territories (ignores rough borders).',
                     ],
                     modelUrl,
                   };
                   return (
                     <g
                       key={creature.id}
-                      transform={`translate(${x + 2 + (index - (creatures.length - 1) / 2) * Math.min(34, 78 / creatures.length)}, ${y + (unitEntries.length > 0 ? -18 : -4)}) scale(${Math.min(1, 1.8 / creatures.length)})`}
+                      transform={`translate(${anchor.x + (index - (creatures.length - 1) / 2) * 12}, ${anchor.y}) scale(${Math.min(1, 1.8 / creatures.length)})`}
                       onPointerMove={(e) => showHover(cHover, e)}
                       onPointerLeave={clearHover}
                       onClick={(e) => {
